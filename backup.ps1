@@ -389,6 +389,34 @@ function Sync-Extra($Mundo, [string]$Destino, [string]$Extra, [int]$Guardar) {
     if (-not $copia.Manifesto.suspeita) { Remove-CopiasAntigas $pasta $final $Guardar }
 }
 
+# Escreve na pasta das cópias uma lista em texto, com a data no formato brasileiro.
+# Os nomes dos .zip começam pelo ano para o Windows mostrá-los na ordem certa.
+function Write-Lista([string]$Destino) {
+    $semCultura = [Globalization.CultureInfo]::InvariantCulture
+    $linhas = New-Object Collections.Generic.List[string]
+    $linhas.Add('CÓPIAS DO MINECRAFT, da mais nova para a mais antiga')
+    $linhas.Add('Lista feita pelo programa a cada cópia. Para voltar a uma delas, abra restaurar-save.bat.')
+    foreach ($pasta in ([IO.Directory]::GetDirectories($Destino) | Sort-Object)) {
+        if (-not [IO.File]::Exists([IO.Path]::Combine($pasta, 'origem.json'))) { continue }   # não é nossa
+        $linhas.Add(''); $linhas.Add("Mundo: $([IO.Path]::GetFileName($pasta))")
+        foreach ($copia in @(Get-Copias $pasta)) {
+            $nome = [IO.Path]::GetFileNameWithoutExtension($copia)
+            $data = [DateTime]::MinValue
+            if (-not [DateTime]::TryParseExact($nome, 'yyyy-MM-dd_HH-mm-ss', $semCultura, 'None', [ref]$data)) { continue }
+            $aviso = ''
+            try { if ((Read-Copia $copia).Manifesto.suspeita) { $aviso = '   [SUSPEITA: prefira outra]' } }
+            catch { $aviso = '   [COM PROBLEMA: não pôde ser lida]' }
+            $linhas.Add(('  {0}   {1,9:N1} MB   {2}.zip{3}' -f $data.ToString("dd/MM/yyyy 'às' HH:mm:ss", $semCultura),
+                    ((New-Object IO.FileInfo $copia).Length / 1MB), $nome, $aviso))
+        }
+    }
+    $texto = ($linhas -join "`r`n") + "`r`n"
+    $arquivo = [IO.Path]::Combine($Destino, 'LISTA DE COPIAS.txt')
+    # Só regrava se mudou, para não reenviar à nuvem sem necessidade
+    if ([IO.File]::Exists($arquivo) -and [IO.File]::ReadAllText($arquivo) -ceq $texto) { return }
+    [IO.File]::WriteAllText($arquivo, $texto, (New-Object Text.UTF8Encoding $true))
+}
+
 # Número do disco físico, ou nada se o Windows não informar
 function Get-DiscoFisico([string]$Caminho) {
     try { return (Get-Partition -DriveLetter $Caminho[0] -ErrorAction Stop).DiskNumber } catch { return $null }
@@ -456,6 +484,10 @@ function Invoke-Backup([string]$Config, [string]$Mundo, [string]$Motivo, [double
                 try { Sync-Extra $m $destino $extra $opcoes.CopiasNoExtra }
                 catch { Write-Host "  FALHOU a cópia extra (a principal está boa): $($_.Exception.Message)"; $codigo = 1 }
             }
+        }
+        foreach ($d in @($destino, $extra | Where-Object { $_ -and [IO.Directory]::Exists($_) })) {
+            # A lista é só uma ajuda: se falhar, as cópias continuam valendo
+            try { Write-Lista $d } catch { Write-Host "Aviso: não consegui atualizar a lista de cópias: $($_.Exception.Message)" }
         }
     }
     finally { $trava.Dispose() }

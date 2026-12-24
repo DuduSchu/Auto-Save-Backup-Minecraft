@@ -13,13 +13,18 @@ Copia os seus mundos (saves) de **Minecraft Java no Windows** automaticamente **
 
 1. Nesta página, clique em **Code > Download ZIP**.
 2. Clique com o botão direito no arquivo baixado e escolha **Extrair Tudo**.
-3. Coloque a pasta em um lugar definitivo, como `Documentos\BackupMinecraft`. Se ela mudar de lugar depois, será preciso ativar de novo.
+3. Coloque a pasta em um lugar definitivo, como `Documentos\BackupMinecraft`.
+4. **Feche o Minecraft** e dê dois cliques em **`COMECE-AQUI.bat`**.
+   - Se o Windows mostrar um aviso de proteção, clique em **Mais informações > Executar assim mesmo**. Ele aparece porque o arquivo veio da internet.
+5. Espere aparecer **TUDO PRONTO**.
 
-## 2. Configurar
+Esse arquivo cria a configuração e a pasta das cópias, faz a primeira cópia e liga a cópia automática. Não precisa ser administrador. Use-o de novo se atualizar o programa ou mudar a pasta de lugar.
 
-**Não precisa criar nada:** na primeira vez, o programa cria sozinho o `config.ini` e a pasta das cópias.
+**Para confirmar que funciona:** entre em um mundo, feche o jogo **e o launcher**, espere cerca de 1 minuto e abra `status-monitor.bat`. Deve aparecer **Cópia concluída (fechamento)** ou, se a sessão foi curta, **Nenhuma cópia nova**.
 
-Só mexa se quiser mudar algo. Abra o `config.ini` no Bloco de Notas, ajuste e salve. Se o monitor já estiver ligado, desligue e ligue de novo.
+## 2. Configurar (opcional)
+
+Só mexa se quiser mudar algo. Abra o `config.ini` no Bloco de Notas, ajuste, salve e abra `ligar-monitor.bat` para valer.
 
 | Opção | Para que serve | Valor do modelo |
 |---|---|---|
@@ -44,23 +49,32 @@ Só mexa se quiser mudar algo. Abra o `config.ini` no Bloco de Notas, ajuste e s
 
 **Google Drive (opcional):** instale o aplicativo Google Drive para computador. Depois, apague o `;` do início da linha `destino_extra` e confira a letra do disco e o nome da pasta.
 
-## 3. Testar uma cópia
+## 3. Onde ficam as cópias
 
-1. **Feche o Minecraft.**
-2. Dê dois cliques em `fazer-backup.bat`.
-3. Procure a mensagem **Cópia conferida** em cada mundo.
+```text
+E:\Backups Minecraft
+├── LISTA DE COPIAS.txt
+└── nome do mundo
+    ├── 2026-12-23_21-10-05.zip
+    └── 2026-12-24_19-39-45.zip
+```
 
-As cópias ficam em `destino\nome do mundo\data_hora.zip`. Se nada mudou desde a última, o programa avisa e não cria outra.
+- **O nome é ano-mês-dia_hora-minuto-segundo.** Começando pelo ano, a ordem por nome é também a ordem das datas.
+- **`LISTA DE COPIAS.txt`** mostra tudo da mais nova para a mais antiga, no formato `24/12/2026 às 19:39:45`. O programa a atualiza sozinho.
+- **Não renomeie os arquivos `.zip`:** o programa usa o nome para saber a data.
 
-## 4. Ativar a cópia automática
+## 4. A cópia automática
 
-1. Dê dois cliques em `ligar-monitor.bat` e espere aparecer **Monitor LIGADO**. Não precisa ser administrador.
-2. Abra o Minecraft, entre em um mundo, feche o jogo **e o launcher** e espere cerca de 1 minuto.
-3. Dê dois cliques em `status-monitor.bat`. Deve aparecer **Cópia concluída (fechamento)** ou, se a sessão foi curta, **Nenhuma cópia nova**. As duas mostram que o monitor funciona.
+Um pequeno programa, o **monitor**, fica em segundo plano e percebe quando o jogo fecha. Sem ele, seria preciso abrir `fazer-backup.bat` toda vez. Ele inicia com o Windows e também faz uma cópia nesse momento, para o caso de ter faltado luz com o jogo aberto. Essa cópia não apaga nenhuma antiga.
 
-O monitor passa a iniciar com o Windows e também faz uma cópia nesse momento, para o caso de ter faltado luz com o jogo aberto. Essa cópia não apaga nenhuma antiga.
+| Arquivo | Para que serve |
+|---|---|
+| `fazer-backup.bat` | Faz uma cópia agora |
+| `status-monitor.bat` | Mostra se a cópia automática está ligada e o que ela fez |
+| `ligar-monitor.bat` | Liga de novo, ou aplica mudanças do `config.ini` |
+| `desligar-monitor.bat` | Desliga; as cópias já feitas continuam guardadas |
 
-Para desativar, dê dois cliques em `desligar-monitor.bat`. As cópias já feitas continuam guardadas. Mais detalhes em [docs/monitor.md](docs/monitor.md).
+Mais detalhes em [docs/monitor.md](docs/monitor.md).
 
 ## 5. Restaurar um mundo
 

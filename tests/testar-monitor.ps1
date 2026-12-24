@@ -307,6 +307,8 @@ if ($NoWindows) {   # usa o atalho do Windows, em uma pasta "Inicializar" fictí
             Confirmar (@(Get-ChildItem -LiteralPath $inicializar -Filter *.lnk).Count -eq 1) 'atalho criado'
             Esperar { (Contar-Chamadas) -eq 1 } 'cópia ao ligar'
             Confirmar ((Chamar 'Status') -match 'Monitor: LIGADO') 'status ligado'
+            Confirmar ((Chamar 'Ligar') -match 'Reiniciando[\s\S]*Monitor LIGADO') 'ligar de novo troca o monitor'
+            Esperar { (Contar-Chamadas) -eq 2 } 'o monitor novo começou'
         } finally { $texto = Chamar 'Desligar' }
         Confirmar ($texto -match 'Monitor DESLIGADO') 'desligar'
         Confirmar (@(Get-ChildItem -LiteralPath $inicializar).Count -eq 0) 'atalho removido'
