@@ -59,7 +59,15 @@ function Read-Configuracao([string]$Caminho) {
     $pastas = @($backup['pastas_dos_saves'] -split "`n" | Where-Object { $_ } |
         ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) })
     $destino = [Environment]::ExpandEnvironmentVariables($backup['destino'])
-    foreach ($pasta in $pastas + $destino) {
+    # Opcional: segundo lugar para as cópias, como a pasta do Google Drive
+    $extra = ''
+    if ($backup['destino_extra']) { $extra = [Environment]::ExpandEnvironmentVariables($backup['destino_extra']) }
+    $guardarExtra = 3
+    if ($backup['copias_no_extra'] -and
+        (-not [int]::TryParse($backup['copias_no_extra'], [ref]$guardarExtra) -or $guardarExtra -lt 1)) {
+        throw (New-Falha "'copias_no_extra' precisa ser um número a partir de 1." 2)
+    }
+    foreach ($pasta in @($pastas) + $destino + @($extra | Where-Object { $_ })) {
         # "D:pasta" e "\pasta" dependem de onde o programa foi aberto: exige caminho completo
         if ($pasta -notmatch '^([A-Za-z]:[\\/]|\\\\|/)') {
             throw (New-Falha "Use o caminho completo, começando pela letra do disco: $pasta" 2)
@@ -69,6 +77,8 @@ function Read-Configuracao([string]$Caminho) {
         PastasDosSaves    = $pastas
         Destino           = $destino
         CopiasParaGuardar = $guardar
+        DestinoExtra      = $extra    # vazio = não usa
+        CopiasNoExtra     = $guardarExtra
         Secoes            = $secoes   # para as opções de outros programas, como [monitor]
     }
 }

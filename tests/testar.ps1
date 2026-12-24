@@ -183,6 +183,21 @@ Testar 'programa morto no meio (queda de luz) não deixa cópia falsa' {
     Confirmar ((Copiar $c) -eq 0 -and (Listar $c.Copias).Count -eq 1 -and (Sobras $c) -eq 0) 'a próxima limpa e copia'
 }
 
+Testar 'destino extra recebe a cópia, guarda só as N e se recupera de falha' {
+    $c = New-Cena 5
+    $extra = "$($c.Pasta)/nuvem"
+    [IO.File]::AppendAllText($c.Config, "destino_extra = $extra`r`ncopias_no_extra = 1`r`n")
+    [IO.File]::WriteAllText($extra, 'x')   # um arquivo no lugar da pasta simula a nuvem fora do ar
+    Confirmar ((Copiar $c) -eq 1 -and (Listar $c.Copias).Count -eq 1) 'principal boa e código 1'
+    [IO.File]::Delete($extra)
+    Confirmar ((Copiar $c) -eq 0) 'a próxima leva a que faltou'
+    $la = Listar "$extra/Mundo é [bom]"
+    Confirmar ($la.Count -eq 1 -and (Test-Copia $la[0]).Arquivos.Count -eq 4) 'extra conferida'
+    Update-Mundo $c.Mundo
+    Confirmar ((Copiar $c) -eq 0 -and (Listar $c.Copias).Count -eq 2) 'principal guarda duas'
+    Confirmar ((Listar "$extra/Mundo é [bom]").Count -eq 1 -and (Sobras $c) -eq 0) 'extra guarda uma'
+}
+
 Testar 'mundos de mesmo nome em modpacks diferentes não se misturam' {
     $c = New-Cena
     foreach ($pack in 'A', 'B') { New-Mundo "$($c.Pasta)/inst/$pack/saves/Igual" }
