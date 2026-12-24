@@ -1,0 +1,22 @@
+# Roda os testes da restauração no Windows PowerShell 5.1, o mesmo que já vem no Windows.
+name: Testes da restauração
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\testar-restauracao.ps1
+          exit $LASTEXITCODE
