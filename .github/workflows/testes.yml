@@ -1,0 +1,24 @@
+# Roda os testes no Windows a cada envio, com o mesmo PowerShell 5.1 do PC
+name: Testes
+on:
+  push:
+    branches: [master]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rodar todos os tests/testar*.ps1
+        shell: powershell
+        run: |
+          $falhou = $false
+          foreach ($teste in Get-ChildItem tests -Filter 'testar*.ps1') {
+            Write-Host "== $($teste.Name)"
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File $teste.FullName
+            if ($LASTEXITCODE -ne 0) { $falhou = $true }
+          }
+          if ($falhou) { exit 1 }

@@ -1,0 +1,9 @@
+# Configuração pessoal (tem caminhos do seu PC)
+config.ini
+
+# Saves e cópias nunca devem ir para este repositório, que é público
+*.zip
+*.parcial
+*.mca
+level.dat*
+saves/
