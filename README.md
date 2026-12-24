@@ -1,66 +1,93 @@
 # Backup de saves do Minecraft
 
-Ferramenta para copiar o seu mundo (save) de Minecraft automaticamente **toda vez que você fecha o jogo**. Se o mundo se perder por erro, queda de luz, exclusão acidental ou atualização, você volta para uma cópia recente.
+Copia os seus mundos (saves) de **Minecraft Java no Windows** automaticamente **toda vez que você fecha o jogo**. Se um mundo se perder por erro, queda de luz, exclusão acidental ou atualização, você volta para uma cópia recente.
 
-> ⚠️ **Projeto em construção.** Ainda não há programa para instalar neste repositório. Enquanto isso, proteja seu mundo com a [cópia manual](#proteja-seu-mundo-hoje-cópia-manual).
+- **Seu mundo não é alterado pela cópia:** o programa só lê os arquivos.
+- **Toda cópia é conferida** antes de ser considerada pronta.
+- **Não precisa instalar nada:** usa o PowerShell, que já vem no Windows.
+- **Não funciona com o Minecraft Bedrock.**
 
-## O que já funciona
+> ⚠️ **Versão nova.** Os testes automáticos usam mundos fictícios; falta testar com o jogo de verdade. Até você confirmar que funciona no seu PC, mantenha também uma [cópia manual](#cópia-manual-plano-b).
 
-| Recurso | Situação |
-|---|---|
-| Guia de cópia e restauração manual | ✅ Disponível (esta página) |
-| Programa que copia o save | 🕒 Planejado |
-| Cópia automática ao fechar o jogo | 🕒 Planejado |
-| Restauração pela ferramenta | 🕒 Planejado |
+## 1. Instalar
 
-## Proteja seu mundo hoje: cópia manual
+1. Nesta página, clique em **Code > Download ZIP**.
+2. Clique com o botão direito no arquivo baixado e escolha **Extrair Tudo**.
+3. Coloque a pasta em um lugar definitivo, como `Documentos\BackupMinecraft`. Se ela mudar de lugar depois, será preciso ativar de novo.
 
-Este passo a passo é para Windows e não exige instalar nada.
+## 2. Configurar
 
-### 1. Encontre a pasta dos mundos
+1. Na pasta do programa, copie o arquivo `config.exemplo.ini` e dê à cópia o nome `config.ini`.
+   - Se o Windows mostra só `config.exemplo`, sem o `.ini`, renomeie a cópia para `config`, também sem o `.ini`.
+2. Abra o `config.ini` no Bloco de Notas, confira as opções e salve:
 
-Aperte `Windows + R`, cole o caminho da sua edição e aperte Enter:
+| Opção | Para que serve | Valor do modelo |
+|---|---|---|
+| `pastas_dos_saves` | Onde ficam os mundos | Pasta padrão do Minecraft Java e modpacks do CurseForge |
+| `destino` | Onde guardar as cópias | `E:\Backups Minecraft` |
+| `copias_para_guardar` | Quantas cópias boas manter de cada mundo | `10` |
+| `destino_extra` | Segundo lugar para a cópia mais nova (opcional) | Desativado |
+| `copias_no_extra` | Quantas cópias boas manter no segundo lugar | `3` |
 
-| Edição | Caminho |
-|---|---|
-| **Java** (local padrão) | `%APPDATA%\.minecraft\saves` |
-| **Bedrock** 1.21.120 ou mais nova | `%APPDATA%\Minecraft Bedrock\Users` |
-| **Bedrock** anterior à 1.21.120 | `%LOCALAPPDATA%\Packages\Microsoft.MinecraftUWP_8wekyb3d8bbwe\LocalState\games\com.mojang\minecraftWorlds` |
+**Atenção:** ao passar do limite, o programa apaga as cópias mais antigas que ele mesmo fez. Use uma pasta só para ele, separada das cópias feitas à mão.
 
-- **Bedrock 1.21.120 ou mais nova:** abra a pasta com nome de números e siga por `games\com.mojang\minecraftWorlds`. Se houver mais de uma pasta com números, confira todas.
-- **Java com outro launcher ou perfil personalizado:** os mundos podem estar em outro lugar. No jogo, selecione o mundo e use **Editar > Abrir pasta do mundo**.
+**Google Drive (opcional):** instale o aplicativo Google Drive para computador. Depois, apague o `;` do início da linha `destino_extra` e confira a letra do disco e o nome da pasta.
 
-Cada mundo é uma pasta. No Java, ela costuma ter o nome do mundo. No Bedrock, o nome é um código, e o arquivo `levelname.txt` dentro dela mostra o nome do mundo.
-
-### 2. Faça a cópia
-
-1. **Feche o Minecraft.** Copiar com o jogo aberto pode gerar uma cópia estragada.
-2. Copie a **pasta inteira** do mundo, não só alguns arquivos.
-3. Cole em **outro disco**, como um pendrive ou HD externo.
-4. Coloque a data no nome da cópia, por exemplo `MeuMundo_2026-12-24`.
-
-### 3. Restaure uma cópia
+## 3. Testar uma cópia
 
 1. **Feche o Minecraft.**
-2. Na pasta dos mundos, **mova o mundo atual para fora dela**, por exemplo para uma pasta na Área de Trabalho. Não apague: ele é sua garantia se a cópia tiver problema.
-3. **Copie** (não mova) o backup para a pasta dos mundos.
-4. Deixe a pasta restaurada com o mesmo nome que o mundo tinha antes, sem a data.
-5. Abra o jogo e confira o mundo. Só depois decida o que fazer com a versão antiga.
+2. Dê dois cliques em `fazer-backup.bat`.
+3. Procure a mensagem **Cópia conferida** em cada mundo.
 
-## Como a ferramenta vai funcionar (planejado)
+As cópias ficam em `destino\nome do mundo\data_hora.zip`. Se nada mudou desde a última, o programa avisa e não cria outra.
 
-**Nada desta seção existe ainda.** As instruções exatas entram aqui quando cada parte ficar pronta.
+## 4. Ativar a cópia automática
 
-| Etapa | O que está previsto |
+1. Dê dois cliques em `ligar-monitor.bat` e espere aparecer **Monitor LIGADO**. Não precisa ser administrador.
+2. Abra o Minecraft, entre em um mundo, feche o jogo e espere cerca de 1 minuto.
+3. Dê dois cliques em `status-monitor.bat`. Deve aparecer **Cópia concluída (fechamento)**.
+
+O monitor passa a iniciar com o Windows e também faz uma cópia nesse momento, para o caso de ter faltado luz com o jogo aberto. Essa cópia não apaga nenhuma antiga.
+
+Para desativar, dê dois cliques em `desligar-monitor.bat`. As cópias já feitas continuam guardadas. Mais detalhes em [docs/monitor.md](docs/monitor.md).
+
+## 5. Restaurar um mundo
+
+1. **Feche o Minecraft.**
+2. Dê dois cliques em `restaurar-save.bat`.
+3. Digite o número da cópia desejada. A mais nova aparece primeiro. Para desistir, aperte Enter sem digitar nada.
+4. Confira o mundo mostrado e digite `RESTAURAR`, em maiúsculas.
+5. Abra o jogo e veja se está tudo certo.
+
+- **O mundo atual não é apagado.** Ele vai para a pasta `restauracao_de_saves`, ao lado da pasta `saves`. Ela ocupa espaço até você apagá-la.
+- **Cópia marcada como SUSPEITA:** foi feita ao ligar o PC ou de um mundo que parecia danificado. Prefira outra, se houver.
+
+## Se algo der errado
+
+| Mensagem ou situação | O que fazer |
 |---|---|
-| **Instalar** | Baixar a ferramenta deste repositório e seguir um passo a passo. |
-| **Configurar** | Informar a pasta dos mundos, onde guardar as cópias e quantas manter. |
-| **Ativar** | Deixar a ferramenta atenta ao fechamento do jogo para copiar sozinha. Também está prevista uma cópia ao ligar o PC, para os casos de queda de luz. |
-| **Restaurar** | Escolher uma cópia e voltar para ela, guardando antes o mundo atual. |
+| **Não achei a configuração** | Refaça o passo 2 e confira se o nome é `config.ini`, e não `config.ini.ini` ou `config.ini.txt`. |
+| **O disco do destino não está disponível** | Conecte o HD externo ou pendrive e confira a letra dele no `config.ini`. |
+| **O mundo está aberto ou sendo gravado** | Feche o jogo, espere um pouco e tente de novo. |
+| **Falta espaço no destino** | Libere espaço ou diminua `copias_para_guardar`. |
+| **A cópia automática não aconteceu** | Abra `status-monitor.bat` e leia as últimas linhas. Com o disco desconectado, o monitor continua tentando sozinho. |
 
 ## Cuidados importantes
 
 - **Guarde as cópias em outro disco.** Se a cópia ficar no mesmo disco do jogo e ele falhar, você perde os dois.
-- **Mantenha mais de uma cópia.** Se o mundo já estava com problema na última, você ainda tem as anteriores.
-- **Teste uma cópia de vez em quando.** Backup que nunca foi testado pode falhar quando você precisar.
+- **Teste uma restauração de vez em quando,** de preferência com um mundo sem importância.
 - **Nunca envie saves para este repositório.** Ele é **público**: qualquer pessoa pode ver e baixar o que estiver aqui, e apagar depois não garante que ninguém copiou.
+
+## Cópia manual (plano B)
+
+**Copiar:**
+
+1. Feche o Minecraft.
+2. Aperte `Windows + R`, cole `%APPDATA%\.minecraft\saves` e aperte Enter.
+3. Copie a **pasta inteira** do mundo para outro disco e ponha a data no nome, por exemplo `MeuMundo_2026-12-24`.
+
+**Restaurar:**
+
+1. Feche o Minecraft.
+2. Mova o mundo atual para fora da pasta `saves`, sem apagar.
+3. Copie o backup para dentro de `saves` e devolva o nome original, sem a data.
