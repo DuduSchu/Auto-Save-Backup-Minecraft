@@ -46,8 +46,8 @@ function Ler-Manifesto($Pacote) {
 }
 
 # Lista as cópias, da mais nova para a mais antiga.
-function Listar-Copias([string]$Destino) {
-    $arquivos = foreach ($pasta in [IO.Directory]::GetDirectories($Destino)) {
+function Listar-Copias([string[]]$Destinos) {
+    $arquivos = foreach ($pasta in @($Destinos | ForEach-Object { [IO.Directory]::GetDirectories($_) })) {
         # Outros nomes, como .zip.parcial, não são cópias prontas.
         Get-ChildItem -LiteralPath $pasta -File | Where-Object { $_.Name -match $NomeDeCopia }
     }
@@ -297,7 +297,8 @@ function Mostrar-Copias($Copias) {
         if ($copia.Suspeita) { $aviso = '  [SUSPEITA: feita ao ligar o PC ou com level.dat danificado]' }
         if ($copia.Problema) { $aviso = "  [COM PROBLEMA: $($copia.Problema)]" }
         Write-Host ('{0,3}. {1:dd/MM/yyyy HH:mm:ss}  {2}{3}' -f $numero, $copia.Data, $copia.Mundo, $aviso)
-        if ($copia.Origem) { Write-Host "     $($copia.Origem)" }
+        Write-Host "     Cópia: $($copia.Arquivo)"
+        if ($copia.Origem) { Write-Host "     Mundo: $($copia.Origem)" }
     }
 }
 
@@ -314,12 +315,17 @@ function Iniciar-Programa([string]$Config, [bool]$SoListar) {
     $trava = $null
     try {
         $configuracao = Read-Configuracao $Config
-        $destino = $configuracao.Destino
-        if (-not [IO.Directory]::Exists($destino)) { throw "A pasta das cópias não existe ou está desconectada: $destino" }
+        # Usa o destino principal e o extra (ex.: Google Drive). Basta um deles estar acessível.
+        $destinos = @(foreach ($pasta in $configuracao.Destino, $configuracao.DestinoExtra) {
+            if (-not $pasta) { continue }
+            if ([IO.Directory]::Exists($pasta)) { $pasta }
+            else { Write-Host "Aviso: a pasta de cópias não existe ou está desconectada: $pasta" }
+        })
+        if (-not $destinos) { throw 'Nenhuma pasta de cópias está acessível.' }
         $pastasDosSaves = @($configuracao.PastasDosSaves | ForEach-Object { Expand-Pasta $_ })
         if (-not $SoListar) {
             # Mesma trava do backup.ps1: cópia e restauração nunca rodam juntas.
-            try { $trava = New-Object IO.FileStream ([IO.Path]::Combine($destino, '.backup.lock')), 'OpenOrCreate', 'ReadWrite', 'None' }
+            try { $trava = New-Object IO.FileStream ([IO.Path]::Combine($destinos[0], '.backup.lock')), 'OpenOrCreate', 'ReadWrite', 'None' }
             catch { throw 'Há uma cópia ou restauração em andamento. Tente de novo em instantes.' }
             # Primeiro resolve uma restauração anterior interrompida, se houver.
             foreach ($saves in $pastasDosSaves) {
@@ -332,8 +338,8 @@ function Iniciar-Programa([string]$Config, [bool]$SoListar) {
                 }
             }
         }
-        $copias = @(Listar-Copias $destino)
-        if (-not $copias) { throw "Nenhuma cópia encontrada em $destino" }
+        $copias = @(Listar-Copias $destinos)
+        if (-not $copias) { throw "Nenhuma cópia encontrada em $($destinos -join ' e ')" }
         Mostrar-Copias $copias
         if ($SoListar) { return 0 }
 

@@ -349,6 +349,15 @@ Testar 'restaura uma cópia feita pelo backup.ps1, também com a pasta em outro 
         Afirmar ([IO.Directory]::Exists([IO.Path]::Combine($mundo, 'vazia'))) 'pasta vazia recriada'
     } finally { [IO.Directory]::Delete($atalho) }
 }
+Testar 'usa o destino extra se o principal estiver desconectado' {
+    $extra = [IO.Path]::Combine($raiz, 'nuvem')
+    $c = Criar-Config
+    [IO.File]::AppendAllText($c, "destino_extra = $extra`r`n")
+    [IO.Directory]::Move($destino, $extra)
+    function Perguntar($Texto) { if ($Texto -like 'Número*') { '1' } else { 'RESTAURAR' } }
+    Afirmar ((Iniciar-Programa $c $false) -eq 0) 'código 0'
+    Afirmar-Conteudo $mundo $antigo
+}
 Testar 'configuração ausente gera erro claro' {
     Afirmar-Erro 'Não achei a configuração' { Read-Configuracao ([IO.Path]::Combine($raiz, 'nada.ini')) }
 }
