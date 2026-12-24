@@ -11,8 +11,8 @@ param(
     [ValidateSet('Ligar', 'Desligar', 'Status', 'Executar')]
     [string]$Acao = 'Status',
 
-    # O mesmo config.ini do programa de cópia
-    [string]$Config = (Join-Path $PSScriptRoot 'config.ini'),
+    # O mesmo config.ini do programa de cópia; vazio = o que está ao lado deste arquivo
+    [string]$Config = '',
 
     # Pasta do log e dos arquivos de controle
     [string]$PastaDados = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'BackupMinecraft'),
@@ -20,6 +20,9 @@ param(
     # Pasta "Inicializar" do Windows (trocada só nos testes)
     [string]$PastaInicializar = [Environment]::GetFolderPath('Startup')
 )
+
+# Aqui e não no param: lá o PowerShell 5.1 ainda não preencheu o $PSScriptRoot
+if (-not $Config) { $Config = Join-Path $PSScriptRoot 'config.ini' }
 
 . (Join-Path $PSScriptRoot 'comum.ps1')   # leitura do config.ini e das pastas de saves
 

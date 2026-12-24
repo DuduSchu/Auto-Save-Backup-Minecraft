@@ -9,10 +9,11 @@ O save atual nunca é apagado: ele é movido para a pasta "restauracao_de_saves"
 que fica ao lado da pasta de saves.
 #>
 param(
-    [string]$Config = (Join-Path $PSScriptRoot 'config.ini'),
+    [string]$Config = '',    # vazio = o config.ini ao lado deste arquivo
     [switch]$Listar
 )
 
+if (-not $Config) { $Config = Join-Path $PSScriptRoot 'config.ini' }
 . (Join-Path $PSScriptRoot 'comum.ps1')    # configuração, atalhos e leitura das cópias
 Add-Type -AssemblyName System.IO.Compression.FileSystem    # traz o ZipFile
 
