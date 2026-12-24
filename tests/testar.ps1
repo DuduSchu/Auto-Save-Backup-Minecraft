@@ -364,7 +364,12 @@ Testar 'configuração errada devolve código 2' {
 Testar 'o modelo de configuração é válido' {
     if (-not $noWindows) { $env:APPDATA = '/x'; $env:USERPROFILE = '/x' }
     $o = Read-Configuracao (Join-Path $raizDoProjeto 'config.exemplo.ini')
-    Confirmar ($o.PastasDosSaves.Count -eq 2 -and $o.CopiasParaGuardar -eq 5) 'opções lidas'
+    Confirmar ($o.PastasDosSaves.Count -eq 1 -and $o.CopiasParaGuardar -eq 5) 'opções lidas'
+    # Tirar o ; reativa o CurseForge
+    [void][IO.Directory]::CreateDirectory($base)
+    $texto = [IO.File]::ReadAllText((Join-Path $raizDoProjeto 'config.exemplo.ini')).Replace('; %USERPROFILE%', '%USERPROFILE%')
+    [IO.File]::WriteAllText("$base/reativado.ini", $texto)
+    Confirmar ((Read-Configuracao "$base/reativado.ini").PastasDosSaves.Count -eq 2) 'CurseForge reativado'
     Confirmar ($o.MinutosMinimos -eq 10 -and $o.MudancaMinimaMB -eq 1 -and $o.EsperaLauncher -eq 0) 'regras lidas'
 }
 
