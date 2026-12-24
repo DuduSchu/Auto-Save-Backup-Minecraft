@@ -14,8 +14,8 @@ $Abertos = New-Object System.Collections.ArrayList   # processos para encerrar n
 
 # Anota como foi chamado e termina com o próximo código de "codigos.txt" (vazio = 0)
 $CopiaFicticia = @'
-param([string]$Config, [string]$Motivo)
-Add-Content (Join-Path $PSScriptRoot 'chamadas.txt') "$([DateTime]::UtcNow.Ticks) $Motivo"
+param([string]$Config, [string]$Motivo, [string]$Minutos = 'sem', [string]$Sessao = 'sem')
+Add-Content (Join-Path $PSScriptRoot 'chamadas.txt') "$([DateTime]::UtcNow.Ticks) $Motivo $Minutos $Sessao"
 Write-Host 'cópia fictícia'
 $lista = Join-Path $PSScriptRoot 'codigos.txt'
 $codigos = @(if (Test-Path $lista) { Get-Content $lista })
@@ -54,6 +54,10 @@ function Abrir-Java([string]$Marca = '--gameDir') {
     if ($NoWindows) { Iniciar $ExeJogo "/k rem $Marca" } else { Iniciar $ExeJogo "-c `"read x`" $Marca" }
 }
 
+function Abrir-Launcher {
+    if ($NoWindows) { Iniciar $ExeLauncher '/k rem launcher' } else { Iniciar $ExeLauncher '-c "read x"' }
+}
+
 function Ligar-Monitor {
     Iniciar $PowerShell "-NoProfile -ExecutionPolicy Bypass -File `"$Pasta/monitor.ps1`" -Acao Executar -Config `"$Config`" -PastaDados `"$Dados`""
 }
@@ -83,6 +87,8 @@ function Preparar {
     # Cópia do interpretador de comandos com o nome do processo do jogo
     $script:ExeJogo = Join-Path $Pasta $(if ($NoWindows) { 'javaw.exe' } else { 'javaw' })
     Copy-Item -LiteralPath $(if ($NoWindows) { $env:ComSpec } else { '/bin/bash' }) -Destination $ExeJogo
+    $script:ExeLauncher = Join-Path $Pasta $(if ($NoWindows) { 'MinecraftLauncher.exe' } else { 'MinecraftLauncher' })
+    Copy-Item -LiteralPath $ExeJogo -Destination $ExeLauncher
 }
 
 function Gravar-Config([string]$Texto) { [IO.File]::WriteAllText($Config, $Texto) }
@@ -135,7 +141,60 @@ $Testes = [ordered]@{
         $m = Ligar-Monitor
         Esperar { (Contar-Chamadas) -eq 2 } 'cópia ao religar'
         Confirmar ((Ler-Log) -match 'A última sessão ficou sem cópia') 'aviso no log'
-        Confirmar (@(Ler-Chamadas)[1] -match 'inicializacao$') 'motivo que protege as cópias antigas'
+        Confirmar (@(Ler-Chamadas)[1] -match 'inicializacao sem sem$') 'motivo que protege as cópias antigas'
+        Desligar-Monitor $m
+    }
+
+    'só copia depois que o launcher fecha, somando as sessões' = {
+        $m = Ligar-Monitor
+        Esperar { (Contar-Chamadas) -eq 1 } 'cópia ao ligar'
+        $launcher = Abrir-Launcher
+        foreach ($vez in 1, 2) {
+            $jogo = Abrir-Java
+            Esperar { [regex]::Matches((Ler-Log), 'Minecraft aberto').Count -eq $vez } 'perceber o jogo'
+            Start-Sleep -Seconds 2
+            Derrubar $jogo
+            Esperar { [regex]::Matches((Ler-Log), 'Esperando o launcher').Count -eq $vez } 'esperar o launcher'
+        }
+        Start-Sleep -Milliseconds 2500
+        Confirmar ((Contar-Chamadas) -eq 1) 'não pode copiar com o launcher aberto'
+        Derrubar $launcher
+        Esperar { (Contar-Chamadas) -eq 2 } 'cópia ao fechar o launcher'
+        $minutos = [double]::Parse(@(Ler-Chamadas)[1].Split(' ')[2], [Globalization.CultureInfo]::InvariantCulture)
+        Confirmar ($minutos -ge 0.05 -and $minutos -lt 1) "duração das duas sessões: $minutos min"
+        Desligar-Monitor $m
+    }
+
+    'com limite, copia mesmo com o launcher aberto' = {
+        Gravar-Config ((Get-Content -LiteralPath $Config -Raw) -replace '\[monitor\]', "espera_launcher_minutos = 0,05`n[monitor]")
+        [void](Abrir-Launcher)
+        $m = Ligar-Monitor
+        Esperar { (Ler-Log) -match 'Esperando o launcher' } 'esperar'
+        Esperar { (Ler-Log) -match 'Cópia concluída' } 'copiar depois do limite'
+        Desligar-Monitor $m
+    }
+
+    'PC desligado com o launcher aberto: ao religar, a cópia é normal' = {
+        $m = Ligar-Monitor
+        Esperar { (Contar-Chamadas) -eq 1 } 'cópia ao ligar'
+        $launcher = Abrir-Launcher; $jogo = Abrir-Java
+        Esperar { (Ler-Log) -match 'Minecraft aberto' } 'perceber o jogo'
+        Derrubar $jogo
+        Esperar { (Ler-Log) -match 'Esperando o launcher' } 'esperar o launcher'
+        Derrubar $m; Derrubar $launcher
+        $m = Ligar-Monitor
+        Esperar { (Contar-Chamadas) -eq 2 } 'cópia ao religar'
+        Confirmar (@(Ler-Chamadas)[1] -match ' fechamento 0\.') "chamada: $(@(Ler-Chamadas)[1])"
+        Desligar-Monitor $m
+    }
+
+    'sessão pulada pelas regras não conta como falha' = {
+        Set-Content -LiteralPath "$Pasta/codigos.txt" 4
+        $m = Ligar-Monitor
+        Esperar { (Ler-Log) -match 'Nenhuma cópia nova' } 'aviso no log'
+        Start-Sleep -Milliseconds 1500
+        Confirmar ((Contar-Chamadas) -eq 1) 'não tenta de novo'
+        Confirmar (-not (Test-Path -LiteralPath "$Dados/copia-pendente")) 'sem pendência'
         Desligar-Monitor $m
     }
 
