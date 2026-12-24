@@ -43,7 +43,14 @@ function Write-Log([string]$Mensagem, [string]$Nivel = 'INFO') {
             Move-Item -LiteralPath $ArquivoLog -Destination "$ArquivoLog.antigo" -Force
         }
         $linha = '{0:yyyy-MM-dd HH:mm:ss} [{1}] {2}' -f (Get-Date), $Nivel, $Mensagem
-        Add-Content -LiteralPath $ArquivoLog -Value $linha -Encoding UTF8
+        # Deixa outros lerem o log ao mesmo tempo (status-monitor.bat). O Add-Content não deixa
+        # e perdia a linha. Se ainda assim estiver em uso, tenta de novo por um instante.
+        for ($i = 1; ; $i++) {
+            try { $fluxo = [IO.File]::Open($ArquivoLog, 'Append', 'Write', 'ReadWrite, Delete'); break }
+            catch { if ($i -eq 10) { throw }; Start-Sleep -Milliseconds 50 }
+        }
+        $texto = New-Object IO.StreamWriter $fluxo, ([Text.Encoding]::UTF8)
+        try { $texto.WriteLine($linha) } finally { $texto.Dispose() }
     } catch { Write-Warning "Não foi possível gravar o log: $_" }
 }
 
