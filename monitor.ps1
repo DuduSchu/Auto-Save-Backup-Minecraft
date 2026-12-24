@@ -306,6 +306,13 @@ function Enable-Monitor {
     if (-not (Test-Path -LiteralPath $ProgramaCopia)) { throw "Programa de cópia não encontrado: $ProgramaCopia" }
     New-Item -ItemType Directory -Path $PastaDados -Force | Out-Null
 
+    # Um monitor já ligado pode ser de uma versão ou pasta antiga: troca pelo atual
+    if (Test-MonitorLigado) {
+        Set-Content -LiteralPath $ArquivoParar -Value 'parar'
+        Write-Host 'Já havia um monitor ligado. Reiniciando...'
+        if (-not (Wait-Monitor $false 120)) { throw 'Há uma cópia em andamento. Espere alguns minutos e tente de novo.' }
+    }
+
     # Atalho na pasta "Inicializar": não precisa de administrador e é fácil de remover
     $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($Atalho)
     $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -315,7 +322,7 @@ function Enable-Monitor {
     $lnk.Description = 'Copia os saves quando o Minecraft fecha'
     $lnk.Save()
 
-    if (-not (Test-MonitorLigado)) { Start-Process -FilePath $Atalho }
+    Start-Process -FilePath $Atalho
     if (-not (Wait-Monitor $true 30)) { throw "O monitor não iniciou. Veja o log: $ArquivoLog" }
     Write-Host 'Monitor LIGADO. Ele também vai iniciar junto com o Windows.'
 }

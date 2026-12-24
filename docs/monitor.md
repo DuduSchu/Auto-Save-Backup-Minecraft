@@ -11,13 +11,11 @@ Ele só lê a pasta do jogo: nunca altera nem apaga saves ou cópias.
 
 ## Como ativar
 
-1. Dê dois cliques em `fazer-backup.bat`. Na primeira vez, ele cria o `config.ini`.
-2. Confira se a cópia funcionou.
-3. Dê dois cliques em `ligar-monitor.bat`. Deve aparecer **Monitor LIGADO**.
-4. Teste: abra o Minecraft, entre em um mundo, feche o jogo e o launcher e espere cerca de 1 minuto.
-5. Dê dois cliques em `status-monitor.bat`. O log deve mostrar **Cópia concluída (fechamento)** ou, em sessão curta, **Nenhuma cópia nova**.
+1. Dê dois cliques em `COMECE-AQUI.bat`. Deve aparecer **TUDO PRONTO**.
+2. Teste: abra o Minecraft, entre em um mundo, feche o jogo e o launcher e espere cerca de 1 minuto.
+3. Dê dois cliques em `status-monitor.bat`. O log deve mostrar **Cópia concluída (fechamento)** ou, em sessão curta, **Nenhuma cópia nova**.
 
-Não precisa de administrador. Se mover a pasta do programa, use `ligar-monitor.bat` de novo.
+Não precisa de administrador. Se mover a pasta do programa, use `COMECE-AQUI.bat` de novo.
 
 ## Como desligar
 
@@ -33,7 +31,7 @@ O log fica em `%LOCALAPPDATA%\BackupMinecraft\monitor.log` (cole esse caminho no
 
 ## Ajustes opcionais
 
-Acrescente ao fim do `config.ini` só o que quiser mudar e desligue e ligue o monitor. Os valores são em segundos, menos `tentativas`:
+Acrescente ao fim do `config.ini` só o que quiser mudar e abra `ligar-monitor.bat`, que reinicia o monitor. Os valores são em segundos, menos `tentativas`:
 
 ```ini
 [monitor]

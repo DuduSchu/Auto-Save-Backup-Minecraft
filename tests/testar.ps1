@@ -164,6 +164,44 @@ Testar 'cópia suspeita não substitui a boa do mesmo dia' {
     Confirmar ((Listar $c.Copias).Count -eq 2 -and [IO.File]::Exists($boa)) 'as duas ficam'
 }
 
+Testar 'a lista mostra as cópias da mais nova para a mais antiga' {
+    $c = New-Cena
+    foreach ($data in '2025-12-31_23-50-00', '2026-01-02_08-05-09') {
+        [void](Copiar $c); Set-Data (Listar $c.Copias)[0] $data; Update-Mundo $c.Mundo
+    }
+    [void][IO.Directory]::CreateDirectory("$($c.Pasta)/copias/Outra pasta")
+    [void](Copiar $c 'inicializacao')
+    $lista = [IO.File]::ReadAllText("$($c.Pasta)/copias/LISTA DE COPIAS.txt")
+    $nova = $lista.IndexOf('02/01/2026 às 08:05:09'); $velha = $lista.IndexOf('31/12/2025 às 23:50:00')
+    Confirmar ($nova -gt 0 -and $velha -gt $nova) 'ordem e formato das datas'
+    Confirmar ($lista.IndexOf('SUSPEITA') -gt 0 -and $lista.IndexOf('SUSPEITA') -lt $nova) 'suspeita marcada, no topo'
+    Confirmar (-not $lista.Contains('Outra pasta')) 'só pastas do programa'
+}
+
+if ($noWindows) {
+    Testar 'COMECE-AQUI: extraído em pasta nova, cria a configuração, copia e liga o monitor' {
+        $c = New-Cena
+        $pasta = "$($c.Pasta)\programa novo"
+        [void][IO.Directory]::CreateDirectory($pasta)
+        foreach ($a in 'COMECE-AQUI.bat', 'backup.ps1', 'comum.ps1') { [IO.File]::Copy("$raizDoProjeto\$a", "$pasta\$a") }
+        [IO.File]::Copy($c.Config, "$pasta\config.exemplo.ini")
+        # Monitor fictício: só anota que foi chamado, sem mexer no Inicializar do Windows
+        [IO.File]::WriteAllText("$pasta\monitor.ps1", 'param($Acao); [IO.File]::WriteAllText("$PSScriptRoot\ligou.txt", $Acao)')
+        function Abrir { $texto = '' | & $env:ComSpec /c "`"$pasta\COMECE-AQUI.bat`"" 2>&1; "$texto [$LASTEXITCODE]" }
+        $jogo = New-Object IO.FileStream "$($c.Mundo)\session.lock", 'Open', 'ReadWrite', 'ReadWrite'
+        $jogo.Lock(0, [long]::MaxValue)
+        try { $texto = Abrir } finally { $jogo.Dispose() }
+        Confirmar ($texto -match 'Feche o Minecraft.*\[3\]' -and -not [IO.File]::Exists("$pasta\ligou.txt")) "jogo aberto: $texto"
+        $texto = Abrir
+        Confirmar ($texto -match 'TUDO PRONTO.*\[0\]') "pronto: $texto"
+        Confirmar ([IO.File]::Exists("$pasta\config.ini") -and (Listar $c.Copias).Count -eq 1) 'configuração e cópia'
+        Confirmar ([IO.File]::ReadAllText("$pasta\ligou.txt") -eq 'Ligar') 'monitor ligado'
+        [IO.File]::Delete("$pasta\backup.ps1")
+        $texto = Abrir
+        Confirmar ($texto -match 'Extrair Tudo.*\[1\]') "dentro do ZIP: $texto"
+    }
+}
+
 Testar 'cria o config.ini na primeira vez e nunca troca o que existe' {
     $pasta = "$base/primeira"
     [void][IO.Directory]::CreateDirectory($pasta)
