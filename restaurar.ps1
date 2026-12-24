@@ -13,9 +13,7 @@ param(
     [switch]$Listar
 )
 
-Set-StrictMode -Version 2
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+. (Join-Path $PSScriptRoot 'comum.ps1')    # configuração, atalhos e leitura das cópias
 
 $PastaDeTrabalho = 'restauracao_de_saves'
 $Diario = 'em_andamento.json'    # anota a troca, para desfazê-la após uma queda de luz
@@ -23,57 +21,6 @@ $FormatoData = 'yyyy-MM-dd_HH-mm-ss'
 
 # Mostra só a causa do erro, sem o texto técnico que o PowerShell acrescenta.
 function Obter-Causa($Erro) { $Erro.Exception.GetBaseException().Message }
-
-# --------------------------------------------------------------- configuração
-
-# Troca cada "*" do caminho pelas pastas que existem (ex.: instâncias do CurseForge).
-function Expandir-Pastas([string]$Caminho) {
-    $raiz = [IO.Path]::GetPathRoot($Caminho)
-    if (-not $raiz) { throw "Use o caminho completo no config.ini: $Caminho" }
-    $achadas = @($raiz)
-    foreach ($parte in $Caminho.Substring($raiz.Length).Split('\/'.ToCharArray(), [StringSplitOptions]::RemoveEmptyEntries)) {
-        $achadas = @(foreach ($base in $achadas) {
-            if ($parte.Contains('*')) { [IO.Directory]::GetDirectories($base, $parte) }
-            else {
-                $pasta = [IO.Path]::Combine($base, $parte)
-                if ([IO.Directory]::Exists($pasta)) { $pasta }
-            }
-        })
-    }
-    $achadas
-}
-
-# Lê a seção [backup] do config.ini. Linhas recuadas continuam o valor anterior.
-function Ler-Config([string]$Caminho) {
-    if (-not [IO.File]::Exists($Caminho)) { throw "Não encontrei a configuração: $Caminho" }
-    $valores = @{}
-    $secao = ''
-    $chave = ''
-    foreach ($linha in [IO.File]::ReadAllLines($Caminho)) {
-        $texto = $linha.Trim()
-        if (-not $texto -or $texto -match '^[;#]') { continue }
-        if ($texto -match '^\[(.+)\]$') { $secao = $Matches[1]; $chave = ''; continue }
-        if ($secao -ne 'backup') { continue }
-        if ($linha -match '^\s' -and $chave) { $valores[$chave] += $texto; continue }
-        $nome, $valor = $texto -split '=', 2
-        if ($null -eq $valor) { throw "Linha inválida no config.ini: $texto" }
-        $chave = $nome.Trim()
-        $valores[$chave] = @($valor.Trim() | Where-Object { $_ })
-    }
-    foreach ($obrigatoria in 'destino', 'pastas_dos_saves') {
-        if (-not $valores[$obrigatoria]) { throw "Falta '$obrigatoria' no config.ini." }
-    }
-    $destino = [Environment]::ExpandEnvironmentVariables($valores['destino'][0])
-    if (-not [IO.Path]::IsPathRooted($destino) -or -not [IO.Directory]::Exists($destino)) {
-        throw "A pasta das cópias não existe ou está desconectada: $destino"
-    }
-    [pscustomobject]@{
-        Destino = $destino
-        Saves   = @($valores['pastas_dos_saves'] | ForEach-Object {
-            Expandir-Pastas ([Environment]::ExpandEnvironmentVariables($_))
-        })
-    }
-}
 
 # --------------------------------------------------------- listar e conferir
 
@@ -87,15 +34,8 @@ function Validar-Caminho([string]$Caminho) {
     }
 }
 
-function Ler-Texto($Pacote, [string]$Nome) {
-    $item = $Pacote.GetEntry($Nome)
-    if (-not $item) { throw "falta $Nome" }
-    $leitor = New-Object IO.StreamReader($item.Open(), [Text.Encoding]::UTF8)
-    try { $leitor.ReadToEnd() } finally { $leitor.Dispose() }
-}
-
 function Ler-Manifesto($Pacote) {
-    $manifesto = Ler-Texto $Pacote 'manifesto.json' | ConvertFrom-Json
+    $manifesto = Read-TextoDoZip $Pacote 'manifesto.json' | ConvertFrom-Json
     if ($manifesto.formato -ne 1) { throw "formato $($manifesto.formato) não é conhecido" }
     Validar-Caminho $manifesto.mundo
     if ($manifesto.mundo.Contains('/') -or -not [IO.Path]::IsPathRooted($manifesto.origem)) {
@@ -106,11 +46,13 @@ function Ler-Manifesto($Pacote) {
 
 # Lista as cópias, da mais nova para a mais antiga.
 function Listar-Copias([string]$Destino) {
-    $copias = foreach ($arquivo in [IO.Directory]::GetFiles($Destino, '*.zip', 'AllDirectories')) {
-        $data = [DateTime]::MinValue
+    $arquivos = foreach ($pasta in [IO.Directory]::GetDirectories($Destino)) {
         # Outros nomes, como .zip.parcial, não são cópias prontas.
-        if ([IO.Path]::GetExtension($arquivo) -ne '.zip' -or
-            -not [DateTime]::TryParseExact([IO.Path]::GetFileNameWithoutExtension($arquivo), $FormatoData,
+        Get-ChildItem -LiteralPath $pasta -File | Where-Object { $_.Name -match $NomeDeCopia }
+    }
+    $copias = foreach ($arquivo in @($arquivos | ForEach-Object { $_.FullName })) {
+        $data = [DateTime]::MinValue
+        if (-not [DateTime]::TryParseExact([IO.Path]::GetFileNameWithoutExtension($arquivo), $FormatoData,
                 [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$data)) { continue }
         $copia = [pscustomobject]@{
             Arquivo = $arquivo; Data = $data; Origem = ''; Suspeita = $false; Problema = ''
@@ -156,7 +98,7 @@ function Conferir-Copia([string]$Arquivo) {
             # O Windows não diferencia maiúsculas: "A.dat" e "a.dat" seriam o mesmo arquivo.
             $semCaixa = [StringComparer]::OrdinalIgnoreCase
             $esperados = New-Object 'Collections.Generic.Dictionary[string,object]' $semCaixa
-            foreach ($linha in (Ler-Texto $pacote 'arquivos.tsv') -split '\r?\n') {
+            foreach ($linha in (Read-TextoDoZip $pacote 'arquivos.tsv') -split '\r?\n') {
                 if (-not $linha) { continue }
                 $sha, $tamanho, $ticks, $caminho = $linha -split "`t", 4
                 Validar-Caminho $caminho
@@ -202,36 +144,18 @@ function Obter-ProcessosJava {
         ForEach-Object { "java $($_.CommandLine)".Trim() }
 }
 
-# O Minecraft trava o session.lock enquanto o mundo está aberto.
-function Testar-MundoEmUso([string]$Mundo) {
-    $trava = [IO.Path]::Combine($Mundo, 'session.lock')
-    if (-not [IO.File]::Exists($trava)) { return $false }
-    try {
-        $arquivo = [IO.File]::Open($trava, 'Open', 'ReadWrite', 'ReadWrite')
-        try { $arquivo.Lock(0, 1); $arquivo.Unlock(0, 1) } finally { $arquivo.Dispose() }
-        $false
-    } catch { $true }    # na dúvida, considera aberto
-}
-
 # Interrompe se o Minecraft estiver aberto ou se não der para saber.
 function Exigir-JogoFechado([string]$Mundo) {
     try { $processos = @(Obter-ProcessosJava) }
     catch { throw "Não consegui verificar se o jogo está fechado: $(Obter-Causa $_)" }
     # "java" sozinho: o Windows não deixou ver o comando, então pode ser o jogo.
     $aberto = @($processos | Where-Object { $_ -match 'minecraft' -or $_ -eq 'java' }).Count -gt 0
-    if ($aberto -or ($Mundo -and (Testar-MundoEmUso $Mundo))) {
+    if ($aberto -or ($Mundo -and (Test-MundoAberto $Mundo))) {
         throw 'O Minecraft parece estar aberto. Feche o jogo e tente de novo.'
     }
 }
 
 # --------------------------------------------------------------- restauração
-
-# Se a pasta for um atalho (junction), devolve a pasta verdadeira.
-function Resolver-Atalho([string]$Pasta) {
-    $item = Get-Item -LiteralPath $Pasta -Force
-    if ($item.LinkType -in 'Junction', 'SymbolicLink') { return [string]@($item.Target)[0] }
-    $item.FullName
-}
 
 # Fica fora de "saves" para o jogo não mostrar o save guardado como outro mundo.
 function Obter-Trabalho([string]$Saves) {
@@ -296,17 +220,16 @@ function Desfazer-Pendencia([string]$Trabalho) {
 }
 
 # Só aceita restaurar dentro das pastas de saves que estão na configuração.
+# A cópia guarda o caminho verdadeiro do mundo, por isso compara sem atalhos (junctions).
 function Localizar-Mundo($Manifesto, [string[]]$PastasDosSaves) {
-    $pai = [IO.Path]::GetDirectoryName($Manifesto.origem)
-    $saves = $PastasDosSaves | Where-Object {
-        [IO.Path]::GetFullPath($_).TrimEnd('\/'.ToCharArray()) -eq [IO.Path]::GetFullPath($pai).TrimEnd('\/'.ToCharArray())
-    } | Select-Object -First 1
-    if (-not $saves) { throw "A pasta de saves desta cópia não existe ou não está no config.ini: $pai" }
-    $nome = [IO.Path]::GetFileName($Manifesto.origem)
-    Validar-Caminho $nome
-    $mundo = [IO.Path]::Combine((Resolver-Atalho $saves), $nome)
-    if ([IO.Directory]::Exists($mundo) -and (Get-Item -LiteralPath $mundo -Force).LinkType) {
-        throw "A pasta do mundo é um atalho para outro lugar e não será trocada: $mundo"
+    $mundo = [IO.Path]::GetFullPath($Manifesto.origem)
+    Validar-Caminho ([IO.Path]::GetFileName($mundo))
+    $pai = [IO.Path]::GetDirectoryName($mundo)
+    if ($pai -notin @($PastasDosSaves | ForEach-Object { Resolve-CaminhoReal $_ })) {
+        throw "A pasta de saves desta cópia não existe ou não está no config.ini: $pai"
+    }
+    if ((Resolve-CaminhoReal $mundo) -ne $mundo) {
+        throw "A pasta do mundo agora é um atalho para outro lugar e não será trocada: $mundo"
     }
     $mundo
 }
@@ -387,12 +310,19 @@ function Confirmar-Restauracao($Manifesto, [string]$Mundo) {
 
 # Devolve 0 se deu certo e 1 se falhou ou foi cancelado.
 function Iniciar-Programa([string]$Config, [bool]$SoListar) {
+    $trava = $null
     try {
-        $configuracao = Ler-Config $Config
+        $configuracao = Read-Configuracao $Config
+        $destino = $configuracao.Destino
+        if (-not [IO.Directory]::Exists($destino)) { throw "A pasta das cópias não existe ou está desconectada: $destino" }
+        $pastasDosSaves = @($configuracao.PastasDosSaves | ForEach-Object { Expand-Pasta $_ })
         if (-not $SoListar) {
+            # Mesma trava do backup.ps1: cópia e restauração nunca rodam juntas.
+            try { $trava = New-Object IO.FileStream ([IO.Path]::Combine($destino, '.backup.lock')), 'OpenOrCreate', 'ReadWrite', 'None' }
+            catch { throw 'Há uma cópia ou restauração em andamento. Tente de novo em instantes.' }
             # Primeiro resolve uma restauração anterior interrompida, se houver.
-            foreach ($saves in $configuracao.Saves) {
-                $trabalho = Obter-Trabalho (Resolver-Atalho $saves)
+            foreach ($saves in $pastasDosSaves) {
+                $trabalho = Obter-Trabalho (Resolve-CaminhoReal $saves)
                 if ([IO.File]::Exists([IO.Path]::Combine($trabalho, $Diario))) {
                     Exigir-JogoFechado
                     if (Desfazer-Pendencia $trabalho) {
@@ -401,8 +331,8 @@ function Iniciar-Programa([string]$Config, [bool]$SoListar) {
                 }
             }
         }
-        $copias = @(Listar-Copias $configuracao.Destino)
-        if (-not $copias) { throw "Nenhuma cópia encontrada em $($configuracao.Destino)" }
+        $copias = @(Listar-Copias $destino)
+        if (-not $copias) { throw "Nenhuma cópia encontrada em $destino" }
         Mostrar-Copias $copias
         if ($SoListar) { return 0 }
 
@@ -412,14 +342,14 @@ function Iniciar-Programa([string]$Config, [bool]$SoListar) {
             throw 'Número inválido. Nada foi alterado.'
         }
         Write-Host 'Conferindo a cópia...'
-        $resultado = Restaurar-Copia $copias[[int]$resposta - 1].Arquivo $configuracao.Saves ${function:Confirmar-Restauracao}
+        $resultado = Restaurar-Copia $copias[[int]$resposta - 1].Arquivo $pastasDosSaves ${function:Confirmar-Restauracao}
         Write-Host "`nPronto! Mundo restaurado em: $($resultado.Mundo)"
         if ($resultado.Guardado) { Write-Host "Save anterior guardado em: $($resultado.Guardado)" }
         0
     } catch {
         Write-Host "`nERRO: $(Obter-Causa $_)" -ForegroundColor Red
         1
-    }
+    } finally { if ($trava) { $trava.Dispose() } }
 }
 
 # Com ". restaurar.ps1" (usado nos testes), só carrega as funções.

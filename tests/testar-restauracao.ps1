@@ -81,7 +81,7 @@ function Afirmar-Intacto {
 # Prepara um mundo fictício novo, roda o teste e apaga a pasta temporária.
 function Testar([string]$Nome, [scriptblock]$Teste) {
     $script:total++
-    $raiz = Join-Path ([IO.Path]::GetTempPath()) "teste-restauracao-$([Guid]::NewGuid().ToString('N'))"
+    $raiz = Join-Path (Resolve-CaminhoReal ([IO.Path]::GetTempPath())) "teste-restauracao-$([Guid]::NewGuid().ToString('N'))"
     $saves = [IO.Path]::Combine($raiz, 'jogo', 'saves')
     $mundo = [IO.Path]::Combine($saves, $nomeMundo)
     $trabalho = [IO.Path]::Combine($raiz, 'jogo', $PastaDeTrabalho)
@@ -131,8 +131,7 @@ Testar 'segue atalho (junction) da pasta de saves' {
     $tipo = if ($noWindows) { 'Junction' } else { 'SymbolicLink' }
     [void](New-Item -ItemType $tipo -Path $atalho -Target $saves)
     try {
-        $c = Criar-Copia -Origem ([IO.Path]::Combine($atalho, $nomeMundo))
-        $r = Restaurar-Copia $c @($atalho) { $true }
+        $r = Restaurar-Copia $zip @($atalho) { $true }
         Afirmar ($r.Mundo -eq $mundo) 'pasta verdadeira'
         Afirmar-Conteudo $mundo $antigo
     } finally { [IO.Directory]::Delete($atalho) }
@@ -263,10 +262,11 @@ Testar 'recusa se o jogo abrir durante a extração' {
     Afirmar-Erro 'aberto' { Restaurar }
     Afirmar-Intacto
 }
+if ($noWindows) {    # no Linux, a trava não impede a leitura
 Testar 'percebe o session.lock travado por outro programa' {
     $trava = [IO.Path]::Combine($mundo, 'session.lock')
     [IO.File]::WriteAllText($trava, 'x')
-    Afirmar (-not (Testar-MundoEmUso $mundo)) 'mundo livre'
+    Afirmar (-not (Test-MundoAberto $mundo)) 'mundo livre'
     # Outro processo segura a trava, como o jogo faz.
     $sinal = [IO.Path]::Combine($raiz, 'travado')
     $codigo = "`$f=[IO.File]::Open('$trava','Open','ReadWrite','ReadWrite'); `$f.Lock(0,1); [IO.File]::WriteAllText('$sinal','1'); [Threading.Thread]::Sleep(60000)"
@@ -274,10 +274,9 @@ Testar 'percebe o session.lock travado por outro programa' {
     $outro = Start-Process (Get-Process -Id $PID).Path "-NoProfile -EncodedCommand $codificado" -PassThru
     try {
         for ($i = 0; $i -lt 300 -and -not [IO.File]::Exists($sinal); $i++) { [Threading.Thread]::Sleep(100) }
-        Afirmar (Testar-MundoEmUso $mundo) 'mundo em uso'
+        Afirmar (Test-MundoAberto $mundo) 'mundo em uso'
     } finally { $outro.Kill(); $outro.WaitForExit() }
 }
-if ($noWindows) {
     Testar 'consulta real de processos funciona no Windows' { [void](& $consultaReal) }
 }
 
@@ -322,8 +321,36 @@ Testar 'ao abrir, recoloca o save de uma restauração interrompida' {
     [void](Iniciar-Programa (Criar-Config) $false)
     Afirmar-Intacto
 }
+Testar 'recusa enquanto uma cópia está em andamento' {
+    $trava = [IO.File]::Open([IO.Path]::Combine($destino, '.backup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try { Afirmar ((Iniciar-Programa (Criar-Config) $false) -eq 1) 'código 1' } finally { $trava.Dispose() }
+    Afirmar-Intacto
+}
+Testar 'restaura uma cópia feita pelo backup.ps1, também com a pasta em outro lugar por atalho' {
+    # .minecraft pode ser um atalho para outro disco: a configuração aponta para o atalho.
+    $atalho = [IO.Path]::Combine($raiz, 'atalho')
+    $tipo = if ($noWindows) { 'Junction' } else { 'SymbolicLink' }
+    [void](New-Item -ItemType $tipo -Path $atalho -Target ([IO.Path]::GetDirectoryName($saves)))
+    [IO.Directory]::Delete($destino, $true)
+    [void][IO.Directory]::CreateDirectory($destino)
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($mundo, 'vazia'))
+    $c = [IO.Path]::Combine($raiz, 'config.ini')
+    [IO.File]::WriteAllText($c, "[backup]`npastas_dos_saves = $atalho/saves`ndestino = $destino`ncopias_para_guardar = 10`n", $utf8)
+    try {
+        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Split-Path $PSScriptRoot) 'backup.ps1') -Config $c | Out-Host
+        Afirmar ($LASTEXITCODE -eq 0) 'backup.ps1 terminou bem'
+        # Estraga o mundo e depois restaura.
+        [IO.File]::WriteAllText([IO.Path]::Combine($mundo, 'level.dat'), 'estragado')
+        [IO.Directory]::Delete([IO.Path]::Combine($mundo, 'region'), $true)
+        [IO.Directory]::Delete([IO.Path]::Combine($mundo, 'vazia'))
+        function Perguntar($Texto) { if ($Texto -like 'Número*') { '1' } else { 'RESTAURAR' } }
+        Afirmar ((Iniciar-Programa $c $false) -eq 0) 'código 0'
+        Afirmar-Conteudo $mundo $atual
+        Afirmar ([IO.Directory]::Exists([IO.Path]::Combine($mundo, 'vazia'))) 'pasta vazia recriada'
+    } finally { [IO.Directory]::Delete($atalho) }
+}
 Testar 'configuração ausente gera erro claro' {
-    Afirmar-Erro 'Não encontrei a configuração' { Ler-Config ([IO.Path]::Combine($raiz, 'nada.ini')) }
+    Afirmar-Erro 'Não achei a configuração' { Read-Configuracao ([IO.Path]::Combine($raiz, 'nada.ini')) }
 }
 
 Write-Host "`n$($script:total - $script:falhas) de $($script:total) testes passaram."
