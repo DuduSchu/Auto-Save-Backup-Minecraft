@@ -14,6 +14,7 @@ param(
 )
 
 . (Join-Path $PSScriptRoot 'comum.ps1')    # configuração, atalhos e leitura das cópias
+Add-Type -AssemblyName System.IO.Compression.FileSystem    # traz o ZipFile
 
 $PastaDeTrabalho = 'restauracao_de_saves'
 $Diario = 'em_andamento.json'    # anota a troca, para desfazê-la após uma queda de luz
