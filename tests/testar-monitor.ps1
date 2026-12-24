@@ -15,7 +15,9 @@ $Abertos = New-Object System.Collections.ArrayList   # processos para encerrar n
 # Anota como foi chamado e termina com o próximo código de "codigos.txt" (vazio = 0)
 $CopiaFicticia = @'
 param([string]$Config, [string]$Motivo, [string]$Minutos = 'sem', [string]$Sessao = 'sem')
-Add-Content (Join-Path $PSScriptRoot 'chamadas.txt') "$([DateTime]::UtcNow.Ticks) $Motivo $Minutos $Sessao"
+$fluxo = [IO.File]::Open((Join-Path $PSScriptRoot 'chamadas.txt'), 'Append', 'Write', 'ReadWrite, Delete')
+$texto = New-Object IO.StreamWriter $fluxo
+$texto.WriteLine("$([DateTime]::UtcNow.Ticks) $Motivo $Minutos $Sessao"); $texto.Dispose()
 Write-Host 'cópia fictícia'
 $lista = Join-Path $PSScriptRoot 'codigos.txt'
 $codigos = @(if (Test-Path $lista) { Get-Content $lista })
@@ -68,8 +70,14 @@ function Desligar-Monitor($Processo) {
     Confirmar ($Processo.ExitCode -eq 0) "código de saída do monitor: $($Processo.ExitCode)"
 }
 
-function Ler-Log { if (Test-Path -LiteralPath "$Dados/monitor.log") { Get-Content -LiteralPath "$Dados/monitor.log" -Raw -Encoding UTF8 } else { '' } }
-function Ler-Chamadas { if (Test-Path -LiteralPath "$Pasta/chamadas.txt") { Get-Content -LiteralPath "$Pasta/chamadas.txt" } }
+# Lê sem atrapalhar quem está gravando o mesmo arquivo
+function Ler-Arquivo([string]$Caminho) {
+    if (-not (Test-Path -LiteralPath $Caminho)) { return '' }
+    $leitor = New-Object IO.StreamReader ([IO.File]::Open($Caminho, 'Open', 'Read', 'ReadWrite, Delete')), ([Text.Encoding]::UTF8)
+    try { $leitor.ReadToEnd() } finally { $leitor.Dispose() }
+}
+function Ler-Log { Ler-Arquivo "$Dados/monitor.log" }
+function Ler-Chamadas { (Ler-Arquivo "$Pasta/chamadas.txt") -split '\r?\n' | Where-Object { $_ } }
 function Contar-Chamadas { @(Ler-Chamadas).Count }
 
 function Preparar {
@@ -195,6 +203,20 @@ $Testes = [ordered]@{
         Start-Sleep -Milliseconds 1500
         Confirmar ((Contar-Chamadas) -eq 1) 'não tenta de novo'
         Confirmar (-not (Test-Path -LiteralPath "$Dados/copia-pendente")) 'sem pendência'
+        Desligar-Monitor $m
+    }
+
+    'consultar o log não faz o monitor perder linhas' = {
+        New-Item -ItemType Directory -Path $Dados | Out-Null
+        [IO.File]::WriteAllText("$Dados/monitor.log", '')
+        # Mantém o log aberto como o Get-Content do status-monitor faz
+        $leitor = [IO.File]::Open("$Dados/monitor.log", 'Open', 'Read', 'Write')
+        try {
+            $m = Ligar-Monitor
+            Esperar { -not $m.HasExited -and (Contar-Chamadas) -eq 1 } 'cópia ao ligar'
+            Start-Sleep -Seconds 2
+        } finally { $leitor.Dispose() }
+        Confirmar ((Ler-Log) -match 'Monitor ligado[\s\S]*Cópia concluída') "log: $(Ler-Log)"
         Desligar-Monitor $m
     }
 
