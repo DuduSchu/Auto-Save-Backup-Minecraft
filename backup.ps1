@@ -239,6 +239,33 @@ function Backup-Mundo($Mundo, [string]$Destino, [int]$Guardar, [string]$Motivo) 
     if (-not $suspeita) { Remove-CopiasAntigas $pasta $final $Guardar }
 }
 
+# Leva a cópia mais nova para o segundo destino, também com nome provisório e conferência.
+# Se falhou antes (sem internet ou disco desconectado), a próxima execução tenta de novo.
+function Sync-Extra($Mundo, [string]$Destino, [string]$Extra, [int]$Guardar) {
+    $ultima = @(Get-Copias (Get-PastaDeCopias $Destino $Mundo)) | Select-Object -First 1
+    $raiz = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Extra))
+    if (-not [IO.Directory]::Exists($raiz)) { throw (New-Falha "o disco $raiz não está disponível. O Google Drive está aberto?") }
+    [void][IO.Directory]::CreateDirectory($Extra)
+    $pasta = Get-PastaDeCopias $Extra $Mundo
+    foreach ($resto in [IO.Directory]::GetFiles($pasta, '*.zip.parcial')) { [IO.File]::Delete($resto) }
+    $final = [IO.Path]::Combine($pasta, [IO.Path]::GetFileName($ultima))
+    if ([IO.File]::Exists($final)) { return }
+
+    Assert-Espaco $pasta ([pscustomobject]@{ Total = (New-Object IO.FileInfo $ultima).Length })
+    $parcial = "$final.parcial"
+    try {
+        [IO.File]::Copy($ultima, $parcial)
+        $copia = Test-Copia $parcial
+        [IO.File]::Move($parcial, $final)
+    }
+    catch {
+        try { [IO.File]::Delete($parcial) } catch { Write-Host "  Aviso: sobrou o arquivo provisório $parcial" }
+        throw
+    }
+    Write-Host "  Cópia extra conferida: $final"
+    if (-not $copia.Manifesto.suspeita) { Remove-CopiasAntigas $pasta $final $Guardar }
+}
+
 # Número do disco físico, ou nada se o Windows não informar
 function Get-DiscoFisico([string]$Caminho) {
     try { return (Get-Partition -DriveLetter $Caminho[0] -ErrorAction Stop).DiskNumber } catch { return $null }
@@ -251,9 +278,12 @@ function Invoke-Backup([string]$Config, [string]$Mundo, [string]$Motivo) {
         throw (New-Falha "O disco do destino não está disponível: $raiz. Se for pendrive ou HD externo, conecte-o." 2)
     }
     $destino = Resolve-CaminhoReal $opcoes.Destino
+    $extra = ''
+    if ($opcoes.DestinoExtra) { $extra = Resolve-CaminhoReal $opcoes.DestinoExtra }
+    if ($extra -eq $destino) { throw (New-Falha 'O destino_extra é igual ao destino. Use outro lugar.' 2) }
     $codigo = 0
 
-    # O destino não pode ficar dentro da pasta dos mundos
+    # Os destinos não podem ficar dentro da pasta dos mundos
     $sep = [string][IO.Path]::DirectorySeparatorChar
     foreach ($configurada in $opcoes.PastasDosSaves) {
         $achadas = @(Expand-Pasta $configurada)
@@ -263,8 +293,10 @@ function Invoke-Backup([string]$Config, [string]$Mundo, [string]$Motivo) {
         }
         foreach ($saves in $achadas) {
             $real = (Resolve-CaminhoReal $saves).TrimEnd($sep) + $sep
-            if (($destino.TrimEnd($sep) + $sep).StartsWith($real, [StringComparison]::OrdinalIgnoreCase)) {
-                throw (New-Falha "O destino não pode ficar dentro da pasta dos saves: $destino" 2)
+            foreach ($d in @($destino, $extra | Where-Object { $_ })) {
+                if (($d.TrimEnd($sep) + $sep).StartsWith($real, [StringComparison]::OrdinalIgnoreCase)) {
+                    throw (New-Falha "O destino não pode ficar dentro da pasta dos saves: $d" 2)
+                }
             }
         }
     }
@@ -290,6 +322,11 @@ function Invoke-Backup([string]$Config, [string]$Mundo, [string]$Motivo) {
                 # Um mundo com problema não impede a cópia dos outros
                 Write-Host "  FALHOU: $($_.Exception.Message)"
                 if ($_.Exception.Data['Codigo'] -eq 3 -and $codigo -ne 1) { $codigo = 3 } else { $codigo = 1 }
+                continue
+            }
+            if ($extra) {
+                try { Sync-Extra $m $destino $extra $opcoes.CopiasNoExtra }
+                catch { Write-Host "  FALHOU a cópia extra (a principal está boa): $($_.Exception.Message)"; $codigo = 1 }
             }
         }
     }
