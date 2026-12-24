@@ -28,7 +28,7 @@ Só mexa se quiser mudar algo. Abra o `config.ini` no Bloco de Notas, ajuste, sa
 
 | Opção | Para que serve | Valor do modelo |
 |---|---|---|
-| `pastas_dos_saves` | Onde ficam os mundos | Pasta padrão do Minecraft Java e modpacks do CurseForge |
+| `pastas_dos_saves` | Onde ficam os mundos | Pasta padrão do Minecraft Java |
 | `destino` | Onde guardar as cópias | `E:\Backups Minecraft` |
 | `copias_para_guardar` | De quantos dias guardar cópia, para cada mundo | `5` |
 | `minutos_minimos` | Sessões mais curtas não geram cópia automática | `10` |
@@ -46,6 +46,8 @@ Só mexa se quiser mudar algo. Abra o `config.ini` no Bloco de Notas, ajuste, sa
 - **`fazer-backup.bat` ignora os mínimos:** copia sempre que algo mudou.
 
 **Atenção:** ao passar do limite, o programa apaga as cópias mais antigas que ele mesmo fez. Use uma pasta só para ele, separada das cópias feitas à mão.
+
+**Modpacks do CurseForge (opcional):** ficam de fora, porque podem ser muito pesados. Para incluí-los, apague o `;` da linha `; %USERPROFILE%\curseforge...` e mantenha os espaços do começo. Desativar de novo não apaga as cópias já feitas, mas só dá para restaurá-las com a linha ativa.
 
 **Google Drive (opcional):** instale o aplicativo Google Drive para computador. Depois, apague o `;` do início da linha `destino_extra` e confira a letra do disco e o nome da pasta.
 
