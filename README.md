@@ -1,6 +1,6 @@
 # Backup de saves do Minecraft
 
-Copia os seus mundos (saves) de **Minecraft Java no Windows** automaticamente **toda vez que você fecha o jogo**. Se um mundo se perder por erro, queda de luz, exclusão acidental ou atualização, você volta para uma cópia recente.
+Copia os seus mundos (saves) de **Minecraft Java no Windows** automaticamente **depois que você fecha o jogo e o launcher**. Se um mundo se perder por erro, queda de luz, exclusão acidental ou atualização, você volta para uma cópia recente.
 
 - **Seu mundo não é alterado pela cópia:** o programa só lê os arquivos.
 - **Toda cópia é conferida** antes de ser considerada pronta.
@@ -17,17 +17,28 @@ Copia os seus mundos (saves) de **Minecraft Java no Windows** automaticamente **
 
 ## 2. Configurar
 
-1. Na pasta do programa, copie o arquivo `config.exemplo.ini` e dê à cópia o nome `config.ini`.
-   - Se o Windows mostra só `config.exemplo`, sem o `.ini`, renomeie a cópia para `config`, também sem o `.ini`.
-2. Abra o `config.ini` no Bloco de Notas, confira as opções e salve:
+**Não precisa criar nada:** na primeira vez, o programa cria sozinho o `config.ini` e a pasta das cópias.
+
+Só mexa se quiser mudar algo. Abra o `config.ini` no Bloco de Notas, ajuste e salve. Se o monitor já estiver ligado, desligue e ligue de novo.
 
 | Opção | Para que serve | Valor do modelo |
 |---|---|---|
 | `pastas_dos_saves` | Onde ficam os mundos | Pasta padrão do Minecraft Java e modpacks do CurseForge |
 | `destino` | Onde guardar as cópias | `E:\Backups Minecraft` |
-| `copias_para_guardar` | Quantas cópias boas manter de cada mundo | `10` |
+| `copias_para_guardar` | De quantos dias guardar cópia, para cada mundo | `5` |
+| `minutos_minimos` | Sessões mais curtas não geram cópia automática | `10` |
+| `mudanca_minima_mb` | Mudanças menores, em MB, não geram cópia automática | `1` |
+| `espera_launcher_minutos` | Quanto esperar o launcher fechar (`0` = o tempo que for) | `0` |
 | `destino_extra` | Segundo lugar para a cópia mais nova (opcional) | Desativado |
-| `copias_no_extra` | Quantas cópias boas manter no segundo lugar | `3` |
+| `copias_no_extra` | De quantos dias guardar cópia no segundo lugar | `3` |
+
+### Quando uma cópia é feita
+
+- **Uma por dia:** a cópia nova substitui a anterior do mesmo dia, só depois de conferida. Isso vale também para a cópia manual.
+- **Dias sem jogar não contam:** com `5`, ficam os 5 últimos dias em que houve cópia.
+- **Nada se perde por ter sido pulado:** os minutos e as mudanças se somam até a próxima cópia.
+- **O 1 MB mede o que mudou por dentro dos arquivos**, porque o Minecraft pode regravar um arquivo sem mudar o tamanho dele.
+- **`fazer-backup.bat` ignora os mínimos:** copia sempre que algo mudou.
 
 **Atenção:** ao passar do limite, o programa apaga as cópias mais antigas que ele mesmo fez. Use uma pasta só para ele, separada das cópias feitas à mão.
 
@@ -44,8 +55,8 @@ As cópias ficam em `destino\nome do mundo\data_hora.zip`. Se nada mudou desde a
 ## 4. Ativar a cópia automática
 
 1. Dê dois cliques em `ligar-monitor.bat` e espere aparecer **Monitor LIGADO**. Não precisa ser administrador.
-2. Abra o Minecraft, entre em um mundo, feche o jogo e espere cerca de 1 minuto.
-3. Dê dois cliques em `status-monitor.bat`. Deve aparecer **Cópia concluída (fechamento)**.
+2. Abra o Minecraft, entre em um mundo, feche o jogo **e o launcher** e espere cerca de 1 minuto.
+3. Dê dois cliques em `status-monitor.bat`. Deve aparecer **Cópia concluída (fechamento)** ou, se a sessão foi curta, **Nenhuma cópia nova**. As duas mostram que o monitor funciona.
 
 O monitor passa a iniciar com o Windows e também faz uma cópia nesse momento, para o caso de ter faltado luz com o jogo aberto. Essa cópia não apaga nenhuma antiga.
 
@@ -66,7 +77,9 @@ Para desativar, dê dois cliques em `desligar-monitor.bat`. As cópias já feita
 
 | Mensagem ou situação | O que fazer |
 |---|---|
-| **Não achei a configuração** | Refaça o passo 2 e confira se o nome é `config.ini`, e não `config.ini.ini` ou `config.ini.txt`. |
+| **Não achei a configuração** | Falta o `config.exemplo.ini` na pasta. Baixe o programa de novo. |
+| **Minhas mudanças no `config.ini` não valem** | Confira se o nome é `config.ini`, e não `config.ini.ini` ou `config.ini.txt`. |
+| **Esperando o launcher do Minecraft fechar** | Feche o launcher. Se o PC for desligado antes, a cópia é feita ao ligar de novo. |
 | **O disco do destino não está disponível** | Conecte o HD externo ou pendrive e confira a letra dele no `config.ini`. |
 | **O mundo está aberto ou sendo gravado** | Feche o jogo, espere um pouco e tente de novo. |
 | **Falta espaço no destino** | Libere espaço ou diminua `copias_para_guardar`. |

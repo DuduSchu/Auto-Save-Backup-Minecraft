@@ -88,12 +88,90 @@ Testar 'cópia fica conferida, completa e o original não muda' {
     }
 }
 
-Testar 'sem mudança não cria outra cópia; com mudança cria' {
+Testar 'sem mudança não refaz; no mesmo dia, a mais nova substitui; em outro dia, soma' {
     $c = New-Cena
-    [void](Copiar $c)
-    Confirmar ((Copiar $c) -eq 0 -and (Listar $c.Copias).Count -eq 1) 'continua uma'
+    [void](Copiar $c); $manha = (Listar $c.Copias)[0]
+    Confirmar ((Copiar $c) -eq 0 -and (Listar $c.Copias)[0] -eq $manha) 'continua a mesma'
     Update-Mundo $c.Mundo
-    Confirmar ((Copiar $c) -eq 0 -and (Listar $c.Copias).Count -eq 2) 'passa a duas'
+    Confirmar ((Copiar $c) -eq 0) 'código 0'
+    $noite = Listar $c.Copias
+    Confirmar ($noite.Count -eq 1 -and $noite[0] -ne $manha) 'só a da noite'
+    Confirmar ([bool](Test-Copia $noite[0])) 'a da noite está íntegra'
+    Set-Data $noite[0] '2020-01-01_20-00-00'; Update-Mundo $c.Mundo
+    Confirmar ((Copiar $c) -eq 0 -and (Listar $c.Copias).Count -eq 2) 'um por dia, dois dias'
+}
+
+# Simula o fechamento do jogo depois de uma sessão
+function Jogar($Cena, [double]$Minutos, [string]$Sessao, [string]$Motivo = 'fechamento') {
+    Invoke-Backup $Cena.Config '' $Motivo $Minutos $Sessao
+}
+
+# Regrava um trecho no meio do arquivo de região, sem mudar o tamanho dele
+function Set-Trecho([string]$Mundo, [int]$Bytes, [int]$Semente) {
+    $dados = New-Object byte[] $Bytes
+    (New-Object Random $Semente).NextBytes($dados)
+    $f = New-Object IO.FileStream "$Mundo/region/r.1.0.mca", 'OpenOrCreate', 'ReadWrite'
+    try { $f.Write($dados, 0, $Bytes); if ($f.Length -lt 4MB) { $f.SetLength(4MB) } } finally { $f.Dispose() }
+}
+
+Testar 'sessões curtas são puladas, mas os minutos se somam sem repetir' {
+    $c = New-Cena
+    Confirmar ((Jogar $c 2 'a') -eq 0) 'sem cópia boa, copia mesmo em sessão curta'
+    $primeira = (Listar $c.Copias)[0]
+    Set-Trecho $c.Mundo 2MB 1
+    Confirmar ((Jogar $c 6 'b') -eq 4) 'seis minutos: pula'
+    Confirmar ((Jogar $c 6 'c') -eq 4) 'sem mexer neste mundo, não soma'
+    Confirmar ((Jogar $c 0 'ligou' 'inicializacao') -eq 4) 'ao ligar o PC, o que já foi visto não vira cópia suspeita'
+    Set-Trecho $c.Mundo 2MB 2
+    Confirmar ((Jogar $c 1 'd') -eq 4) 'sete minutos: pula'
+    Set-Trecho $c.Mundo 2MB 3
+    Confirmar ((Jogar $c 2 'd') -eq 4) 'a mesma sessão atualiza, não soma: oito minutos'
+    Confirmar ((Listar $c.Copias)[0] -eq $primeira) 'a cópia antiga continua'
+    Set-Trecho $c.Mundo 2MB 4
+    Confirmar ((Jogar $c 3 'e') -eq 0 -and (Listar $c.Copias)[0] -ne $primeira) 'onze minutos: copia'
+    Set-Trecho $c.Mundo 2MB 5
+    Confirmar ((Jogar $c 5 'f') -eq 4) 'a contagem recomeçou'
+}
+
+Testar 'mudança pequena é pulada, mede o conteúdo e se soma' {
+    $c = New-Cena
+    Set-Trecho $c.Mundo 4MB 1
+    Confirmar ((Jogar $c 60 'a') -eq 0) 'primeira'
+    Set-Trecho $c.Mundo 600000 2
+    Confirmar ((Jogar $c 60 'b') -eq 4) 'meio MB em um arquivo de 4 MB: pula'
+    $f = [IO.File]::OpenWrite("$($c.Mundo)/region/r.1.0.mca")
+    try { [void]$f.Seek(2MB, 'Begin'); $d = New-Object byte[] 600000; $f.Write($d, 0, $d.Length) } finally { $f.Dispose() }
+    Confirmar ((Jogar $c 60 'c') -eq 0) 'somadas passam de 1 MB, com o mesmo tamanho de arquivo: copia'
+    [IO.File]::Delete("$($c.Mundo)/region/r.1.0.mca")
+    Confirmar ((Jogar $c 60 'd') -eq 0) 'arquivo grande apagado também é mudança'
+}
+
+Testar 'a cópia manual ignora os mínimos, e 0 desliga as regras' {
+    $c = New-Cena
+    [void](Copiar $c); Update-Mundo $c.Mundo
+    $antes = (Listar $c.Copias)[0]
+    Confirmar ((Jogar $c 1 'a') -eq 4) 'automática pula'
+    Confirmar ((Copiar $c) -eq 0 -and (Listar $c.Copias)[0] -ne $antes) 'manual copia'
+    [IO.File]::AppendAllText($c.Config, "minutos_minimos = 0`r`nmudanca_minima_mb = 0`r`n")
+    Update-Mundo $c.Mundo
+    Confirmar ((Jogar $c 1 'b') -eq 0) 'sem regras, copia'
+}
+
+Testar 'cópia suspeita não substitui a boa do mesmo dia' {
+    $c = New-Cena
+    [void](Copiar $c); $boa = (Listar $c.Copias)[0]; Update-Mundo $c.Mundo
+    Confirmar ((Copiar $c 'inicializacao') -eq 0) 'código 0'
+    Confirmar ((Listar $c.Copias).Count -eq 2 -and [IO.File]::Exists($boa)) 'as duas ficam'
+}
+
+Testar 'cria o config.ini na primeira vez e nunca troca o que existe' {
+    $pasta = "$base/primeira"
+    [void][IO.Directory]::CreateDirectory($pasta)
+    $modelo = "[backup]`npastas_dos_saves = $pasta`ndestino = $pasta/copias`ncopias_para_guardar = 5`nminutos_minimos = 2,5`n"
+    [IO.File]::WriteAllText("$pasta/config.exemplo.ini", $modelo)
+    Confirmar ((Read-Configuracao "$pasta/config.ini").MinutosMinimos -eq 2.5) 'criado e lido'
+    [IO.File]::WriteAllText("$pasta/config.ini", $modelo.Replace('= 5', '= 7'))
+    Confirmar ((Read-Configuracao "$pasta/config.ini").CopiasParaGuardar -eq 7) 'o ajuste da pessoa continua'
 }
 
 Testar 'guarda só as N mais novas e não toca em outros arquivos' {
@@ -194,7 +272,7 @@ Testar 'destino extra recebe a cópia, guarda só as N e se recupera de falha' {
     $la = Listar "$extra/Mundo é [bom]"
     Confirmar ($la.Count -eq 1 -and (Test-Copia $la[0]).Arquivos.Count -eq 4) 'extra conferida'
     Update-Mundo $c.Mundo
-    Confirmar ((Copiar $c) -eq 0 -and (Listar $c.Copias).Count -eq 2) 'principal guarda duas'
+    Confirmar ((Copiar $c) -eq 0 -and (Listar $c.Copias).Count -eq 1) 'principal: uma por dia'
     Confirmar ((Listar "$extra/Mundo é [bom]").Count -eq 1 -and (Sobras $c) -eq 0) 'extra guarda uma'
 }
 
@@ -234,7 +312,7 @@ Testar 'configuração errada devolve código 2' {
     $c = New-Cena
     $bom = [IO.File]::ReadAllText($c.Config)
     $ruins = @(
-        $bom.Replace('guardar = 3', 'guardar = 0'), $bom.Replace('destino', 'outra'),
+        $bom.Replace('guardar = 3', 'guardar = 0'), "${bom}minutos_minimos = -1`r`n", $bom.Replace('destino', 'outra'),
         $bom.Replace("destino = $($c.Pasta)/copias", 'destino = copias'),
         $bom.Replace("$($c.Pasta)/copias", "$($c.Mundo)/copias"))
     foreach ($ruim in $ruins) {
@@ -248,7 +326,8 @@ Testar 'configuração errada devolve código 2' {
 Testar 'o modelo de configuração é válido' {
     if (-not $noWindows) { $env:APPDATA = '/x'; $env:USERPROFILE = '/x' }
     $o = Read-Configuracao (Join-Path $raizDoProjeto 'config.exemplo.ini')
-    Confirmar ($o.PastasDosSaves.Count -eq 2 -and $o.CopiasParaGuardar -eq 10) 'opções lidas'
+    Confirmar ($o.PastasDosSaves.Count -eq 2 -and $o.CopiasParaGuardar -eq 5) 'opções lidas'
+    Confirmar ($o.MinutosMinimos -eq 10 -and $o.MudancaMinimaMB -eq 1 -and $o.EsperaLauncher -eq 0) 'regras lidas'
 }
 
 Testar 'duas cópias ao mesmo tempo: a segunda sai com código 3' {

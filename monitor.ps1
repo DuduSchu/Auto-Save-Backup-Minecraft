@@ -1,5 +1,5 @@
 ﻿<#
-  Monitor do Minecraft: percebe quando o jogo fecha e dispara a cópia do save.
+  Monitor do Minecraft: quando o jogo e o launcher fecham, dispara a cópia do save.
   Também dispara uma cópia ao ligar o PC, para o caso de ter faltado luz com o jogo aberto.
 
   Este programa NUNCA altera nem apaga saves ou cópias: só lê a pasta do jogo e chama o backup.ps1.
@@ -66,6 +66,7 @@ function Read-Opcoes {
         }
     }
     $opcoes['pastas'] = $geral.PastasDosSaves
+    $opcoes['espera_launcher'] = $geral.EsperaLauncher   # em minutos; 0 = sem limite
     $opcoes
 }
 
@@ -94,6 +95,11 @@ function Test-JogoAberto {
     }
     $script:JaVistos = $atuais
     $atuais.Values -contains $true
+}
+
+function Test-LauncherAberto {
+    # Nomes exatos, para não confundir com o Minecraft Bedrock (Minecraft.Windows.exe)
+    @(Get-Process -Name 'Minecraft', 'MinecraftLauncher' -ErrorAction SilentlyContinue).Count -gt 0
 }
 
 # ---------- Esperar os arquivos pararem ----------
@@ -130,12 +136,17 @@ function Wait-SavesParados($Opcoes) {
 
 # ---------- Cópia ----------
 
-function Invoke-Copia([string]$Motivo) {
-    # Chama o backup.ps1 em outro processo e devolve o código de saída (0 = deu certo).
+function Invoke-Copia([string]$Motivo, $Sessao) {
+    # Chama o backup.ps1 em outro processo e devolve o código de saída
+    # (0 = deu certo, 4 = sessão curta ou com pouca mudança).
     # O motivo "inicializacao" faz o backup.ps1 não apagar nenhuma cópia antiga.
     $powershell = (Get-Process -Id $PID).Path
+    $duracao = @()
+    if ($Motivo -eq 'fechamento' -and $Sessao -and $Sessao.minutos -ge 0) {
+        $duracao = '-Minutos', $Sessao.minutos.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture), '-Sessao', $Sessao.id
+    }
     $ErrorActionPreference = 'Continue'   # com 'Stop', o 5.1 trataria qualquer aviso do programa como falha
-    $saida = & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $ProgramaCopia -Config $Config -Motivo $Motivo 2>&1
+    $saida = & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $ProgramaCopia -Config $Config -Motivo $Motivo @duracao 2>&1
     $codigo = $LASTEXITCODE
     foreach ($linha in @($saida)) { if ("$linha".Trim()) { Write-Log "  cópia: $linha" } }
     $codigo
@@ -143,7 +154,19 @@ function Invoke-Copia([string]$Motivo) {
 
 # ---------- Laço principal ----------
 
-function Set-Pendente { Set-Content -LiteralPath $ArquivoPendente -Value (Get-Date -Format 's') }
+# Sessão de jogo que ainda não teve cópia. Fica no disco para sobreviver a uma queda de luz.
+# minutos = -1 quando não se sabe quando o jogo abriu; fechada = o jogo fechou normalmente
+function New-Sessao { [pscustomobject]@{ id = [guid]::NewGuid().ToString('N'); minutos = 0.0; fechada = $false } }
+function Save-Sessao($Sessao) { Set-Content -LiteralPath $ArquivoPendente -Value ($Sessao | ConvertTo-Json) }
+
+function Read-Sessao {
+    # Arquivo ilegível ou de uma versão antiga conta como sessão interrompida
+    if (-not (Test-Path -LiteralPath $ArquivoPendente)) { return }
+    try {
+        $lida = Get-Content -LiteralPath $ArquivoPendente -Raw | ConvertFrom-Json
+        [pscustomobject]@{ id = [string]$lida.id; minutos = [double]$lida.minutos; fechada = [bool]$lida.fechada }
+    } catch { $s = New-Sessao; $s.minutos = -1.0; $s }
+}
 
 function Open-Trava {
     # O Windows libera a trava sozinho se o monitor cair. Devolve nada se ela já estiver em uso.
@@ -184,28 +207,56 @@ function Watch-Jogo($Opcoes) {
     $jogando = $false
     $falhas = 0
     $proxima = Get-Date
+    $relogio = $null            # mede o tempo com o jogo aberto
+    $launcherDesde = $null      # desde quando a cópia espera o launcher fechar
+    $primeiraVolta = $true
+    $sessao = Read-Sessao
+    # O jogo fechou bem, mas o PC foi desligado antes da cópia: é uma cópia normal, não suspeita
+    if ($sessao -and $sessao.fechada) { $motivo = 'fechamento' }
     while (-not (Test-Path -LiteralPath $ArquivoParar)) {
         try {
             $aberto = Test-JogoAberto
             if ($aberto -and -not $jogando) {
                 $jogando = $true
                 Write-Log 'Minecraft aberto.'
-                Set-Pendente   # fica no disco: se faltar luz agora, saberemos ao religar
+                # Sem cópia desde a sessão anterior: continua a mesma, somando os minutos
+                if (-not $sessao) { $sessao = New-Sessao }
+                if ($primeiraVolta) { $sessao.minutos = -1.0 }   # já estava aberto: duração desconhecida
+                $sessao.fechada = $false
+                Save-Sessao $sessao   # se faltar luz agora, saberemos ao religar
+                $relogio = [Diagnostics.Stopwatch]::StartNew()
+                $launcherDesde = $null
             } elseif ($jogando -and -not $aberto) {
                 $jogando = $false
                 $motivo = 'fechamento'; $falhas = 0; $proxima = Get-Date
+                if ($sessao.minutos -ge 0) { $sessao.minutos += $relogio.Elapsed.TotalMinutes }
+                $sessao.fechada = $true
+                Save-Sessao $sessao
                 Write-Log 'Minecraft fechado. Esperando os arquivos pararem de ser gravados.'
             }
+            $primeiraVolta = $false
 
-            if ($motivo -and -not $aberto -and (Get-Date) -ge $proxima) {
+            # A cópia só começa com o launcher fechado
+            $esperarLauncher = $false
+            if ($motivo -and -not $aberto -and (Test-LauncherAberto)) {
+                if (-not $launcherDesde) {
+                    $launcherDesde = [Diagnostics.Stopwatch]::StartNew()
+                    Write-Log 'Esperando o launcher do Minecraft fechar para fazer a cópia.'
+                }
+                $esperarLauncher = $Opcoes.espera_launcher -eq 0 -or $launcherDesde.Elapsed.TotalMinutes -lt $Opcoes.espera_launcher
+            } else { $launcherDesde = $null }
+
+            if ($motivo -and -not $aberto -and -not $esperarLauncher -and (Get-Date) -ge $proxima) {
                 $situacao = Wait-SavesParados $Opcoes
                 if ($situacao -eq 'tempo esgotado') {
                     Write-Log 'Os arquivos ainda estão sendo gravados; a cópia foi adiada.' 'AVISO'
                 } elseif ($situacao -eq 'parado') {
-                    $codigo = Invoke-Copia $motivo
-                    if ($codigo -eq 0) {
-                        Write-Log "Cópia concluída ($motivo)."
+                    $codigo = Invoke-Copia $motivo $sessao
+                    if ($codigo -in 0, 4) {
+                        if ($codigo -eq 0) { Write-Log "Cópia concluída ($motivo)." }
+                        else { Write-Log 'Nenhuma cópia nova: a sessão foi curta ou mudou pouco. Ela conta na próxima.' }
                         Remove-Item -LiteralPath $ArquivoPendente -Force -ErrorAction SilentlyContinue
+                        $sessao = $null
                         $motivo = ''
                     } elseif ($codigo -eq 3) {
                         # Mundo em uso ou outra cópia em andamento: só esperar
@@ -213,7 +264,8 @@ function Watch-Jogo($Opcoes) {
                     } else {
                         $falhas++
                         Write-Log "A cópia ($motivo) falhou: código $codigo, tentativa $falhas." 'ERRO'
-                        Set-Pendente
+                        if (-not $sessao) { $sessao = New-Sessao; $sessao.minutos = -1.0 }
+                        Save-Sessao $sessao
                         if ($falhas -eq $Opcoes.tentativas) {
                             Write-Log "Várias falhas seguidas. Vou tentar a cada $($Opcoes.espera_longa / 60) minutos até conseguir." 'ERRO'
                         }

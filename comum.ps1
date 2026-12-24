@@ -16,11 +16,33 @@ function New-Falha([string]$Mensagem, [int]$Codigo = 1) {
     return $erro
 }
 
+# Na primeira vez, cria o config.ini a partir do modelo que fica ao lado dele.
+# Nunca altera um config.ini que já existe.
+function Initialize-Configuracao([string]$Caminho) {
+    if ([IO.File]::Exists($Caminho)) { return }
+    $modelo = [IO.Path]::Combine([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Caminho)), 'config.exemplo.ini')
+    if (-not [IO.File]::Exists($modelo)) {
+        throw (New-Falha "Não achei a configuração '$Caminho' nem o modelo config.exemplo.ini. Baixe o programa de novo." 2)
+    }
+    try { [IO.File]::Copy($modelo, $Caminho, $false) }
+    catch { throw (New-Falha "Não consegui criar a configuração '$Caminho': $($_.Exception.GetBaseException().Message)" 2) }
+    Write-Host "Primeira vez: criei a configuração $Caminho. Para mudar algo, abra-a no Bloco de Notas."
+}
+
+# Lê um número a partir de zero; aceita vírgula ou ponto. Sem a opção, usa o padrão.
+function Read-Numero($Secao, [string]$Nome, [double]$Padrao) {
+    if (-not $Secao[$Nome]) { return $Padrao }
+    $numero = 0.0
+    $texto = $Secao[$Nome].Replace(',', '.')
+    if (-not [double]::TryParse($texto, 'AllowDecimalPoint', [Globalization.CultureInfo]::InvariantCulture, [ref]$numero)) {
+        throw (New-Falha "'$Nome' precisa ser um número a partir de 0." 2)
+    }
+    return $numero
+}
+
 # Lê o config.ini. As linhas recuadas continuam a opção de cima.
 function Read-Configuracao([string]$Caminho) {
-    if (-not [IO.File]::Exists($Caminho)) {
-        throw (New-Falha "Não achei a configuração '$Caminho'. Copie config.exemplo.ini com o nome config.ini e ajuste as pastas." 2)
-    }
+    Initialize-Configuracao $Caminho
     $texto = [IO.File]::ReadAllText($Caminho, [Text.Encoding]::UTF8)
     if ($texto.Contains([string][char]0xFFFD)) {
         throw (New-Falha 'O config.ini tem acentos em outro formato. No Bloco de Notas, use Salvar como > Codificação: UTF-8.' 2)
@@ -79,6 +101,10 @@ function Read-Configuracao([string]$Caminho) {
         CopiasParaGuardar = $guardar
         DestinoExtra      = $extra    # vazio = não usa
         CopiasNoExtra     = $guardarExtra
+        # Regras da cópia automática; 0 desliga cada uma
+        MinutosMinimos    = Read-Numero $backup 'minutos_minimos' 10
+        MudancaMinimaMB   = Read-Numero $backup 'mudanca_minima_mb' 1
+        EsperaLauncher    = Read-Numero $backup 'espera_launcher_minutos' 0   # 0 = espera o tempo que for
         Secoes            = $secoes   # para as opções de outros programas, como [monitor]
     }
 }
