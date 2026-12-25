@@ -137,6 +137,33 @@ public sealed class TestesDaVigia : IDisposable
     }
 
     [Fact]
+    public void Cancelar_nao_recomeca_sozinha_e_soma_para_a_proxima()
+    {
+        var v = Nova();
+        Passar(v, 30);
+        sonda.Jogo = true; Passar(v, 1200);
+        sonda.Jogo = false;
+        resposta = () => throw new OperationCanceledException();
+        pedidos.Clear();
+        Passar(v, 600);
+        Assert.Single(pedidos);
+        Assert.Equal(Estado.Vigiando, v.Estado);
+        resposta = () => [];
+        sonda.Jogo = true; Passar(v, 600);
+        sonda.Jogo = false; Passar(v, 60);
+        Assert.InRange(pedidos[^1].Minutos, 29, 31);
+    }
+
+    [Fact]
+    public void Diario_nao_repete_a_mesma_tentativa()
+    {
+        var d = new Diario(Path.Combine(f.Raiz, "diario.log"));
+        for (var i = 0; i < 5; i++) d.Anotar(Diario.Tipo.Erro, "O disco E: não está disponível.");
+        d.Anotar(Diario.Tipo.Copia, "pronto");
+        Assert.Equal(2, d.Ler().Count);
+    }
+
+    [Fact]
     public void Diario_ignora_linha_cortada()
     {
         var arquivo = Path.Combine(f.Raiz, "diario.log");

@@ -24,7 +24,13 @@ jobs:
         run: dotnet publish app/Estrato -c Release -r win-x64 -o publicado
       - name: Usar o Estrato.exe de verdade
         shell: powershell
-        run: ./app/testar-no-windows.ps1 -Programa "$PWD\publicado\Estrato.exe"
+        run: |
+          # Começa pela versão 1.0.0, a primeira publicada, para testar também a atualização
+          $anterior = "$env:RUNNER_TEMP\anterior\Estrato.exe"
+          [void](New-Item -ItemType Directory -Force (Split-Path $anterior))
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.0.0/Estrato.exe" -OutFile $anterior -UseBasicParsing
+          ./app/testar-no-windows.ps1 -Programa "$PWD\publicado\Estrato.exe" -Anterior $anterior
       - uses: actions/upload-artifact@v7
         with:
           name: Estrato

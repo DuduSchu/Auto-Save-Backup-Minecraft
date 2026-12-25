@@ -46,6 +46,12 @@ public sealed class Aplicativo : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime vida && s_central is { } central)
         {
             _vida = vida;
+            // Um erro inesperado em um botão não pode fechar o programa e parar a cópia automática
+            Dispatcher.UIThread.UnhandledException += (_, e) =>
+            {
+                e.Handled = true;
+                central.Diario.Anotar(Diario.Tipo.Erro, $"Erro inesperado na janela; a cópia automática continua ligada. {e.Exception.Message}");
+            };
             central.Avisou += (titulo, texto, importante) => Dispatcher.UIThread.Post(() => AvisoFlutuante.Mostrar(titulo, texto, importante, Mostrar));
             CriarBandeja(central);
             s_unica?.Escutar(() => Dispatcher.UIThread.Post(Mostrar), () => Dispatcher.UIThread.Post(() => _ = Sair(central)));
@@ -93,6 +99,7 @@ public sealed class Aplicativo : Application
                         AvisoFlutuante.Mostrar(r.Any(x => x.Situacao == Situacao.Falhou) ? "Algum mundo ficou sem cópia" : "Cópias em dia",
                             Resumir(r), r.Any(x => x.Situacao == Situacao.Falhou), Mostrar);
                     }
+                    catch (OperationCanceledException) { }
                     catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { AvisoFlutuante.Mostrar("A cópia não foi feita", e.Message, true, Mostrar); }
                 }),
                 new NativeMenuItemSeparator(),

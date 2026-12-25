@@ -5,7 +5,7 @@ namespace Estrato;
 public enum Protecoes { Protegido, SemCopia, Apagado, Fora }
 
 /// <summary>Um mundo como aparece na lista: o que está no jogo e as cópias dele.</summary>
-public sealed record ItemDaLista(string Nome, string Pasta, Protecoes Protecao, FichaDoMundo Ficha, List<Copia> Copias, string? Deposito)
+public sealed record ItemDaLista(string Nome, string Pasta, Protecoes Protecao, FichaDoMundo Ficha, List<Copia> Copias, bool NoJogo)
 {
     public string Titulo => Ficha.Titulo is "" ? Nome : Ficha.Titulo;
 }
@@ -89,7 +89,7 @@ public sealed class Central
             var copias = d?.Copias() ?? [];
             var fora = ajustes.MundosFora.Any(f => Arquivos.MesmoCaminho(f, m.Pasta));
             itens.Add(new(m.Nome, m.Pasta, fora ? Protecoes.Fora : copias.Count > 0 ? Protecoes.Protegido : Protecoes.SemCopia,
-                Mundos.LerFicha(m.Pasta), copias, d?.Pasta));
+                Mundos.LerFicha(m.Pasta), copias, true));
         }
         // Cópias de mundos que saíram do jogo continuam aqui, prontas para voltar
         foreach (var d in depositos.Where(d => !itens.Any(i => Arquivos.MesmoCaminho(i.Pasta, d.Origem))))
@@ -99,14 +99,14 @@ public sealed class Central
             var nome = copias.FirstOrDefault(c => c.Problema == "")?.Manifesto.mundo ?? Path.GetFileName(d.Pasta);
             var existe = Directory.Exists(d.Origem);
             itens.Add(new(nome, d.Origem, existe ? Protecoes.Fora : Protecoes.Apagado,
-                existe ? Mundos.LerFicha(d.Origem) : new FichaDoMundo { Titulo = nome, Versao = copias[0].Manifesto.versao }, copias, d.Pasta));
+                existe ? Mundos.LerFicha(d.Origem) : new FichaDoMundo { Titulo = nome, Versao = copias[0].Manifesto.versao }, copias, false));
         }
         return itens.OrderBy(i => i.Protecao switch { Protecoes.Apagado => 1, Protecoes.Fora => 2, _ => 0 }).ThenByDescending(i => i.Ficha.UltimaVez ?? i.Copias.FirstOrDefault()?.Data).ToList();
     });
 
     // ---------- Operações ----------
 
-    async Task<T> Sozinho<T>(Func<IProgress<Progresso>, CancellationToken, T> tarefa)
+    async Task<T> Sozinho<T>(Func<IProgress<Progresso>, CancellationToken, T> tarefa, bool avisar = true)
     {
         await _umaPorVez.WaitAsync().ConfigureAwait(false);
         using var parar = _parar = new CancellationTokenSource();
@@ -116,7 +116,7 @@ public sealed class Central
             _parar = null;
             _umaPorVez.Release();
             Andou?.Invoke(null);
-            Mudou?.Invoke();
+            if (avisar) Mudou?.Invoke();
         }
     }
 
@@ -143,10 +143,10 @@ public sealed class Central
             foreach (var r in resultados) Contar(r, motivo);
             return resultados;
         }
-        catch (Falha e)
+        catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException)
         {
             Diario.Anotar(Diario.Tipo.Erro, $"A cópia não foi feita. {e.Message}");
-            if (motivo != Motivo.Manual && e.Tipo != TipoDeFalha.EmUso) AvisarFalha(e.Message);
+            if (motivo != Motivo.Manual && e is not Falha { Tipo: TipoDeFalha.EmUso }) AvisarFalha(e.Message);
             throw;
         }
     });
@@ -176,7 +176,7 @@ public sealed class Central
                 if (motivo != Motivo.Manual && !r.EmUso) AvisarFalha($"{nome}: {r.Texto}");
                 break;
         }
-        if (r.FalhaExtra != "") Diario.Anotar(Diario.Tipo.Erro, $"{nome}: a cópia principal está boa, mas a da segunda pasta falhou. {r.FalhaExtra}");
+        if (r.FalhaExtra != "") Diario.Anotar(Diario.Tipo.Erro, $"{nome}: a cópia principal está boa, mas a da nuvem falhou. {r.FalhaExtra}");
     }
 
     public Task<string?> Restaurar(Copia copia, string mundo) => Sozinho((progresso, parar) =>
@@ -219,5 +219,5 @@ public sealed class Central
         if (nota is not null) deposito.Anotar(copia.Nome, nota);
         if (fixar is { } f) deposito.Fixar(copia, f);
         return true;
-    });
+    }, avisar: fixar is not null);   // uma nota não muda a tela, que já mostra o que foi escrito
 }

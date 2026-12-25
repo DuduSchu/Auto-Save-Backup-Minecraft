@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -266,8 +267,8 @@ public sealed class Deposito
                 };
                 try
                 {
-                    using var zip = FormatoDaCopia.Abrir(arquivo);
-                    copia = copia with { Tamanho = new FileInfo(arquivo).Length, Manifesto = ComVersao(zip, FormatoDaCopia.LerManifesto(zip)) };
+                    var info = new FileInfo(arquivo);
+                    copia = copia with { Tamanho = info.Length, Manifesto = ManifestoDe(info) };
                 }
                 catch (FileNotFoundException) { continue; }   // outra tarefa acabou de tirar ou fixar esta cópia
                 catch (Exception e) when (e is Falha or IOException or InvalidDataException or UnauthorizedAccessException)
@@ -276,6 +277,19 @@ public sealed class Deposito
             }
         }
         return [.. copias.OrderByDescending(c => c.Nome, StringComparer.Ordinal)];
+    }
+
+    // Uma cópia pronta nunca muda, então basta abrir o zip uma vez. Isso também evita que a nuvem
+    // baixe de volta um arquivo só para montar a lista.
+    static readonly ConcurrentDictionary<string, (long Tamanho, DateTime Gravado, Manifesto Dados)> s_lidos = new(StringComparer.OrdinalIgnoreCase);
+
+    static Manifesto ManifestoDe(FileInfo arquivo)
+    {
+        if (s_lidos.TryGetValue(arquivo.FullName, out var lido) && lido.Tamanho == arquivo.Length && lido.Gravado == arquivo.LastWriteTimeUtc) return lido.Dados;
+        using var zip = FormatoDaCopia.Abrir(arquivo.FullName);
+        var dados = ComVersao(zip, FormatoDaCopia.LerManifesto(zip));
+        s_lidos[arquivo.FullName] = (arquivo.Length, arquivo.LastWriteTimeUtc, dados);
+        return dados;
     }
 
     // Cópias da ferramenta antiga não trazem a versão do jogo: lê do level.dat guardado

@@ -1,6 +1,7 @@
 ﻿# Testa o Estrato.exe de verdade: abre, clica em "Proteger meus mundos", simula o jogo e uma queda de luz.
 # Só roda no GitHub Actions, porque instala o programa e mexe na conta do Windows.
-param([Parameter(Mandatory)][string]$Programa)
+# Com -Anterior, começa pela versão já publicada e depois atualiza para a nova.
+param([Parameter(Mandatory)][string]$Programa, [string]$Anterior)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { Write-Host 'Pulado: só roda no GitHub Actions.'; exit 0 }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -35,7 +36,8 @@ Jogar 1
 $java = "$env:RUNNER_TEMP\javaw.exe"; Copy-Item "$env:SystemRoot\System32\cmd.exe" $java
 function Abrir-Jogo([int]$Segundos) { Start-Process $java "/c ping -n $Segundos 127.0.0.1 >nul & rem --gameDir teste" -WindowStyle Hidden -PassThru }
 
-Start-Process $Programa
+$primeiro = if ($Anterior) { $Anterior } else { $Programa }
+Start-Process $primeiro
 $p = Esperar 'a janela abre' 60 { Janela }
 $raiz = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
 $nome = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), 'Proteger meus mundos'
@@ -50,6 +52,18 @@ $ajustes = Esperar 'grava os ajustes' 10 { Get-Content "$env:LOCALAPPDATA\Estrat
 Write-Host "    destino escolhido: $($ajustes.Destino)"
 $copias = "$($ajustes.Destino)\Mundo de teste"
 [void](Esperar 'faz a primeira cópia' 60 { Get-ChildItem $copias -Filter *.zip })
+
+if ($Anterior) {
+    # Quem já usa: basta abrir o arquivo novo. Ele fecha o antigo, troca o programa e mantém ajustes e cópias
+    $versao = (Get-Item $Programa).VersionInfo.FileVersion
+    Start-Sleep 5
+    Start-Process $Programa
+    [void](Esperar "atualiza de $((Get-Item $instalado).VersionInfo.FileVersion) para $versao" 60 { (Get-Item $instalado).VersionInfo.FileVersion -eq $versao -and (Janela).Path -eq $instalado })
+    $depois = Get-Content "$env:LOCALAPPDATA\Estrato\ajustes.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (-not $depois.Configurado -or $depois.Destino -ne $ajustes.Destino) { throw 'A atualização perdeu os ajustes.' }
+    if (@(Get-ChildItem $copias -Filter *.zip).Count -ne 1) { throw 'A atualização mexeu nas cópias.' }
+    Write-Host 'ok  a atualização manteve os ajustes e as cópias'
+}
 
 # Abrir de novo não cria um segundo programa
 Start-Process $Programa -Wait

@@ -5,6 +5,9 @@ namespace Estrato.Core;
 /// <summary>Launchers conhecidos e onde cada um guarda os mundos no Windows.</summary>
 public static class Launchers
 {
+    /// <summary>Nome dado às pastas que a pessoa adicionou por conta própria.</summary>
+    public const string PastaAvulsa = "Outra pasta";
+
     public sealed record Launcher(string Nome, string[] Caminhos, string[] Processos);
 
     public static readonly Launcher[] Conhecidos =
@@ -22,7 +25,7 @@ public static class Launchers
     {
         var completo = Environment.ExpandEnvironmentVariables(caminho);
         return Conhecidos.FirstOrDefault(l => l.Caminhos.Any(c =>
-            Arquivos.MesmoCaminho(Environment.ExpandEnvironmentVariables(c), completo)))?.Nome ?? "Outra pasta";
+            Arquivos.MesmoCaminho(Environment.ExpandEnvironmentVariables(c), completo)))?.Nome ?? PastaAvulsa;
     }
 
     /// <summary>Procura mundos nos launchers instalados. Só o oficial já vem ativo; os outros a pessoa liga.</summary>
@@ -63,24 +66,12 @@ public static class Launchers
         foreach (var d in DriveInfo.GetDrives())
             try
             {
-                // Google Drive aparece como disco fixo; fica para o segundo lugar
-                if (d.DriveType == DriveType.Fixed && d.IsReady && !Arquivos.MesmoCaminho(d.Name, discoDosMundos!) && PastaDaNuvem(d.Name) is null)
+                // Google Drive aparece como disco fixo; fica para o backup em nuvem
+                if (d.DriveType == DriveType.Fixed && d.IsReady && !Arquivos.MesmoCaminho(d.Name, discoDosMundos!) && Nuvens.PastaDoGoogleDrive(d.Name) is null)
                     candidatos.Add((d.Name, d.AvailableFreeSpace));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var melhor = OperatingSystem.IsWindows() ? candidatos.OrderByDescending(c => c.Livre).FirstOrDefault().Raiz : null;
         return Path.Combine(melhor ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Backups Minecraft");
     }
-
-    /// <summary>Acha o Google Drive para computador, que cria um disco com a pasta "Meu Drive".</summary>
-    public static string? SugerirNuvem()
-    {
-        if (!OperatingSystem.IsWindows()) return null;
-        foreach (var d in DriveInfo.GetDrives())
-            if (PastaDaNuvem(d.Name) is { } pasta) return Path.Combine(pasta, "Backups Minecraft");
-        return null;
-    }
-
-    static string? PastaDaNuvem(string raiz) =>
-        new[] { "Meu Drive", "My Drive" }.Select(n => Path.Combine(raiz, n)).FirstOrDefault(Directory.Exists);
 }

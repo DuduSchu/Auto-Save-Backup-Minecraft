@@ -16,7 +16,7 @@ public sealed record Resultado(Mundo Mundo, Situacao Situacao, string Texto)
     public string? Arquivo { get; init; }
     public string Aviso { get; init; } = "";       // algo que a pessoa precisa saber mesmo com a cópia feita
     public bool EmUso { get; init; }
-    public string FalhaExtra { get; init; } = "";  // a cópia principal está boa, a segunda não
+    public string FalhaExtra { get; init; } = "";  // a cópia principal está boa, a da nuvem não
 }
 
 /// <summary>Faz as cópias. O mundo original só é lido, nunca alterado.</summary>
@@ -67,7 +67,7 @@ public sealed class Protecao(Ajustes ajustes)
     {
         var raiz = Path.GetPathRoot(Path.GetFullPath(pasta))!;
         if (!Directory.Exists(raiz))
-            throw new Falha($"O disco {raiz} não está disponível. Se for externo, conecte-o; se for o Google Drive, abra o aplicativo dele.", tipo);
+            throw new Falha($"O disco {raiz} não está disponível. Se for externo, conecte-o; se for da nuvem, abra o aplicativo dela.", tipo);
     }
 
     Resultado CopiarMundo(Mundo mundo, string destino, Motivo motivo, double minutos, string sessao,
@@ -123,16 +123,22 @@ public sealed class Protecao(Ajustes ajustes)
         }
         catch
         {
-            try { File.Delete(parcial); } catch (IOException) { }   // sobra é removida na próxima cópia
+            Apagar(parcial);   // se sobrar, sai na próxima cópia
             throw;
         }
 
-        var aviso = ProtegerUltimaBoa(deposito, copias, manifesto, levelBom, novosDanos);
-        if (!manifesto.suspeita)
+        // Daqui em diante a cópia já está pronta: um tropeço na arrumação não pode dizer que ela falhou
+        string aviso;
+        var podeLimpar = !manifesto.suspeita;
+        try { aviso = ProtegerUltimaBoa(deposito, copias, manifesto, levelBom, novosDanos); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            File.Delete(Path.Combine(deposito.Pasta, "espera.json"));   // recomeça a contagem
-            foreach (var velha in Limpeza.Escolher(deposito.Copias(), Path.GetFileName(final), ajustes.DiasGuardados))
-                File.Delete(velha.Arquivo);
+            (aviso, podeLimpar) = ("O mundo mudou de versão ou parece danificado, e não consegui fixar a última cópia boa. Não apaguei nenhuma. Fixe a que quiser manter.", false);
+        }
+        if (podeLimpar)
+        {
+            Apagar(Path.Combine(deposito.Pasta, "espera.json"));   // recomeça a contagem
+            foreach (var velha in Limpeza.Escolher(deposito.Copias(), Path.GetFileName(final), ajustes.DiasGuardados)) Apagar(velha.Arquivo);
         }
         return new(mundo, Situacao.Copiou, $"Cópia conferida, {Arquivos.Tamanho(new FileInfo(final).Length)}.") { Arquivo = final, Aviso = aviso };
     }
@@ -160,9 +166,15 @@ public sealed class Protecao(Ajustes ajustes)
             : $"{aviso} Fixei a última cópia boa, de {boa.Data:dd/MM 'às' HH:mm}, para você poder voltar a ela.";
     }
 
+    // Um arquivo em uso (aberto no Explorador, por exemplo) fica para a próxima limpeza
+    static void Apagar(string arquivo)
+    {
+        try { File.Delete(arquivo); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     static void LimparProvisorios(string pasta)
     {
-        foreach (var resto in Directory.GetFiles(pasta, "*.zip.parcial")) File.Delete(resto);
+        foreach (var resto in Directory.GetFiles(pasta, "*.zip.parcial")) Apagar(resto);
     }
 
     static string ResumoDe(Copia copia)
@@ -362,9 +374,9 @@ public sealed class Protecao(Ajustes ajustes)
         return soma + antigos.Values.Sum(i => i.Tamanho);   // arquivos apagados também contam
     }
 
-    // ---------- Segundo destino ----------
+    // ---------- Backup em nuvem ----------
 
-    // Leva a cópia mais nova para o segundo lugar. Se falhar, a próxima rodada tenta de novo.
+    // Leva a cópia mais nova para a pasta da nuvem. Se falhar, a próxima rodada tenta de novo.
     void LevarAoExtra(Mundo mundo, string destino, IProgress<Progresso>? progresso, CancellationToken parar)
     {
         var ultima = Deposito.Criar(destino, mundo).Copias().FirstOrDefault(c => c.Problema == "");
@@ -374,9 +386,10 @@ public sealed class Protecao(Ajustes ajustes)
         Directory.CreateDirectory(extra);
         var deposito = Deposito.Criar(extra, mundo);
         LimparProvisorios(deposito.Pasta);
-        if (deposito.Copias().Any(c => c.Nome == ultima.Nome)) return;
+        // Pergunta só pelo nome: abrir os arquivos faria a nuvem baixá-los de volta
+        if (new[] { "", FormatoDaCopia.PastaDasFixadas }.Any(p => File.Exists(Path.Combine(deposito.Pasta, p, ultima.Nome)))) return;
         ExigirEspaco(deposito.Pasta, ultima.Tamanho);
-        progresso?.Report(new(mundo.Nome, "Levando à segunda pasta", 0, 0));
+        progresso?.Report(new(mundo.Nome, "Copiando para a pasta da nuvem", 0, 0));
         var final = Path.Combine(deposito.Pasta, ultima.Nome);
         var parcial = final + ".parcial";
         try
@@ -387,17 +400,18 @@ public sealed class Protecao(Ajustes ajustes)
         }
         catch
         {
-            try { File.Delete(parcial); } catch (IOException) { }
+            Apagar(parcial);
             throw;
         }
         if (ultima.Boa)
-            foreach (var velha in Limpeza.Escolher(deposito.Copias(), ultima.Nome, ajustes.DiasNoExtra)) File.Delete(velha.Arquivo);
+            foreach (var velha in Limpeza.Escolher(deposito.Copias(), ultima.Nome, ajustes.DiasNoExtra)) Apagar(velha.Arquivo);
     }
 
     // Lista em texto, para quem abrir a pasta sem o programa
     static void GravarLista(string destino)
     {
         var texto = new StringBuilder("CÓPIAS DO MINECRAFT, da mais nova para a mais antiga\r\n")
+            .Append("Cada cópia é um arquivo .zip, dentro da pasta com o nome do mundo.\r\n")
             .Append("Lista feita pelo programa a cada cópia. Para voltar a uma delas, abra o Estrato.\r\n");
         foreach (var d in Deposito.Listar(destino))
         {

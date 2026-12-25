@@ -42,6 +42,9 @@
   <Style Selector="RadioButton.camada"><Setter Property="Padding" Value="0"/></Style>
   <Style Selector="RadioButton.camada:pointerover"><Setter Property="Background" Value="#2B2E36"/></Style>
 
+  <Style Selector="RadioButton.opcao"><Setter Property="Background" Value="#2C2F37"/><Setter Property="Padding" Value="12,8"/></Style>
+  <Style Selector="RadioButton.opcao:checked"><Setter Property="Background" Value="#2F6F61"/></Style>
+
   <Style Selector="TextBox"><Setter Property="FontSize" Value="15"/><Setter Property="CornerRadius" Value="3"/></Style>
   <Style Selector="ToggleSwitch"><Setter Property="FontSize" Value="15"/><Setter Property="OnContent" Value="{x:Null}"/><Setter Property="OffContent" Value="{x:Null}"/></Style>
   <Style Selector="ToolTip"><Setter Property="FontSize" Value="13"/></Style>
