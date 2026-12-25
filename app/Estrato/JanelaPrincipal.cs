@@ -201,7 +201,16 @@ public sealed class JanelaPrincipal : Window
 
     public Task Avisar(string titulo, string texto) => Cartao(titulo, texto, "Entendi", "", null);
 
-    Task<bool> Cartao(string titulo, string texto, string sim, string classe, string? nao)
+    readonly SemaphoreSlim _umCartao = new(1);   // dois avisos ao mesmo tempo aparecem um depois do outro
+
+    async Task<bool> Cartao(string titulo, string texto, string sim, string classe, string? nao)
+    {
+        await _umCartao.WaitAsync();
+        try { return await MostrarCartao(titulo, texto, sim, classe, nao); }
+        finally { _umCartao.Release(); }
+    }
+
+    Task<bool> MostrarCartao(string titulo, string texto, string sim, string classe, string? nao)
     {
         var resposta = new TaskCompletionSource<bool>();
         void Fechar(bool r) { _sobre.IsVisible = false; _sobre.Children.Clear(); resposta.TrySetResult(r); }
@@ -215,8 +224,9 @@ public sealed class JanelaPrincipal : Window
         _sobre.Children.Clear();
         _sobre.Children.Add(caixa);
         _sobre.IsVisible = true;
-        bSim.AttachedToVisualTree += (_, _) => bSim.Focus();
-        bSim.Focus();
+        var primeiro = classe == "perigo" ? bNao! : bSim;   // Enter sem querer não pode apagar nada
+        primeiro.AttachedToVisualTree += (_, _) => primeiro.Focus();
+        primeiro.Focus();
         return resposta.Task;
     }
 

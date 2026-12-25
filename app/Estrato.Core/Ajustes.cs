@@ -20,6 +20,7 @@ public sealed class Ajustes
     public List<Fonte> Fontes { get; set; } = [];
     public string Destino { get; set; } = "";
     public int DiasGuardados { get; set; } = 5;
+    public int DiasDeIdade { get; set; }                // apaga cópias mais antigas que isto; 0 = sem limite de tempo
     public string DestinoExtra { get; set; } = "";      // pasta do backup em nuvem; vazio = não usa
     public int DiasNoExtra { get; set; } = 3;
     public double MinutosMinimos { get; set; } = 10;    // 0 desliga a regra
@@ -51,7 +52,7 @@ public sealed class Ajustes
         if (!CaminhoCompleto(Destino)) throw new Falha("Escolha a pasta das cópias em Ajustes.", TipoDeFalha.Configuracao);
         if (DestinoExtra != "" && !CaminhoCompleto(DestinoExtra))
             throw new Falha("A pasta do backup em nuvem precisa do caminho completo, com a letra do disco.", TipoDeFalha.Configuracao);
-        if (DiasGuardados < 1 || DiasNoExtra < 1) throw new Falha("Guarde cópias de pelo menos 1 dia.", TipoDeFalha.Configuracao);
+        if (DiasGuardados < 1 || DiasNoExtra < 1 || DiasDeIdade < 0) throw new Falha("Guarde cópias de pelo menos 1 dia.", TipoDeFalha.Configuracao);
         var destinos = new List<string> { Arquivos.CaminhoReal(Destino) };
         if (DestinoExtra != "") destinos.Add(Arquivos.CaminhoReal(DestinoExtra));
         if (destinos.Count == 2 && Arquivos.MesmoCaminho(destinos[0], destinos[1]))

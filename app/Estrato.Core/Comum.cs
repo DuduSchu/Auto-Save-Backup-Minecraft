@@ -44,6 +44,22 @@ public static class Arquivos
             catch (Exception e) when (e is IOException or UnauthorizedAccessException && tentativa < 10) { Thread.Sleep(50); }
     }
 
+    /// <summary>Apaga de vez. Um arquivo em uso (aberto no Explorador, por exemplo) fica para a próxima limpeza.</summary>
+    public static bool Apagar(string caminho)
+    {
+        try { File.Delete(caminho); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Manda para a Lixeira do Windows. Em outros sistemas, só nos testes, apaga.</summary>
+    public static void MandarParaLixeira(string caminho)
+    {
+        if (OperatingSystem.IsWindows())
+            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(caminho, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        else File.Delete(caminho);
+        if (File.Exists(caminho)) throw new Falha("O Windows não conseguiu excluir o arquivo. Veja se ele está aberto em outro programa.");
+    }
+
     /// <summary>Abre para leitura sem impedir o jogo de usar o arquivo.</summary>
     public static FileStream Ler(string caminho) =>
         new(caminho, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan);

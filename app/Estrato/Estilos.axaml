@@ -20,6 +20,9 @@
   <Style Selector="Button.voltar"><Setter Property="Background" Value="#5CB8A2"/><Setter Property="Foreground" Value="#0E1F1B"/><Setter Property="BorderBrush" Value="#357565"/><Setter Property="FontWeight" Value="Bold"/></Style>
   <Style Selector="Button.voltar:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#74CCB7"/><Setter Property="Foreground" Value="#0E1F1B"/><Setter Property="BorderBrush" Value="#357565"/></Style>
   <Style Selector="Button.voltar:pressed /template/ ContentPresenter"><Setter Property="Background" Value="#4A9E8A"/><Setter Property="Foreground" Value="#0E1F1B"/></Style>
+  <Style Selector="Button.perigo"><Setter Property="Background" Value="#F0776A"/><Setter Property="Foreground" Value="#1B1410"/><Setter Property="BorderBrush" Value="#A4483E"/><Setter Property="FontWeight" Value="Bold"/></Style>
+  <Style Selector="Button.perigo:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#F88F83"/><Setter Property="Foreground" Value="#1B1410"/><Setter Property="BorderBrush" Value="#A4483E"/></Style>
+  <Style Selector="Button.perigo:pressed /template/ ContentPresenter"><Setter Property="Background" Value="#D8625A"/><Setter Property="Foreground" Value="#1B1410"/></Style>
   <Style Selector="Button.copiar:disabled /template/ ContentPresenter, Button.voltar:disabled /template/ ContentPresenter"><Setter Property="Background" Value="#2C2F37"/><Setter Property="Foreground" Value="#7E7F84"/><Setter Property="BorderBrush" Value="#23252C"/></Style>
 
   <!-- Itens da lateral e camadas: a linha inteira é clicável -->

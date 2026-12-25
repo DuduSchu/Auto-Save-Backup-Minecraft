@@ -1,11 +1,20 @@
+using System.Text.Json;
+
 namespace Estrato.Core;
 
+/// <summary>Uma cópia que vai sair ou saiu na limpeza.</summary>
+public sealed record Saida(string Mundo, Copia Copia, bool NaNuvem);
+
 /// <summary>
-/// Regra do que fica: uma cópia boa por dia (a mais nova) nos últimos N dias com cópia.
-/// Dias sem jogar não contam. Cópias suspeitas não contam, para não empurrar as boas para fora.
+/// Decide o que sai. Há duas regras: a dos dias com cópia, aplicada quando uma cópia nova fica pronta,
+/// e a do tempo, opcional, conferida todo dia. As fixadas nunca saem.
 /// </summary>
 public static class Limpeza
 {
+    /// <summary>
+    /// Fica uma cópia boa por dia (a mais nova) nos últimos N dias com cópia.
+    /// Dias sem jogar não contam. Cópias suspeitas não contam, para não empurrar as boas para fora.
+    /// </summary>
     public static List<Copia> Escolher(IReadOnlyList<Copia> copias, string nova, int dias)
     {
         var fila = copias.Where(c => !c.Fixada).OrderByDescending(c => c.Nome, StringComparer.Ordinal).ToList();
@@ -20,5 +29,70 @@ public static class Limpeza
             if (!vistos.Add(c.Data.Date)) apagar.Add(c);
         }
         return apagar;
+    }
+
+    /// <summary>As cópias com mais de N dias. A última cópia boa fica sempre, por mais antiga que seja.</summary>
+    public static List<Copia> Vencidas(IReadOnlyList<Copia> copias, int dias, DateTime agora)
+    {
+        var ultimaBoa = copias.Where(c => c.Boa).MaxBy(c => c.Nome, StringComparer.Ordinal);
+        // Sem nenhuma boa, ou com cópia "do futuro", não apaga nada
+        if (dias <= 0 || ultimaBoa is null || copias.Any(c => c.Data > agora)) return [];
+        // Uma cópia que não pôde ser lida pode ser só um tropeço do disco: fica para a pessoa decidir
+        return [.. copias.Where(c => !c.Fixada && c.Problema == "" && c.Nome != ultimaBoa.Nome && (agora.Date - c.Data.Date).Days > dias)];
+    }
+
+    /// <summary>O que passaria a sair se os ajustes mudassem de um para o outro. Só olha, não apaga.</summary>
+    public static List<Saida> Prever(Ajustes antes, Ajustes depois, DateTime agora)
+    {
+        var ativos = Mundos.Listar(depois).Where(m => !depois.MundosFora.Any(f => Arquivos.MesmoCaminho(f, m.Pasta))).Select(m => m.Pasta).ToList();
+        var saidas = new List<Saida>();
+        foreach (var (deposito, naNuvem) in Depositos(depois))
+        {
+            var copias = deposito.Copias();
+            var nova = copias.FirstOrDefault(c => !c.Fixada)?.Nome ?? "";
+            var ativo = ativos.Any(p => Arquivos.MesmoCaminho(p, deposito.Origem));   // sem cópia nova, a regra dos dias não age
+            HashSet<string> Saem(Ajustes a) =>
+                [.. (ativo ? Escolher(copias, nova, naNuvem ? a.DiasNoExtra : a.DiasGuardados) : []).Concat(Vencidas(copias, a.DiasDeIdade, agora)).Select(c => c.Arquivo)];
+            var (ja, novas) = (Saem(antes), Saem(depois));
+            saidas.AddRange(copias.Where(c => novas.Contains(c.Arquivo) && !ja.Contains(c.Arquivo)).Select(c => new Saida(Path.GetFileName(deposito.Pasta), c, naNuvem)));
+        }
+        return saidas;
+    }
+
+    /// <summary>Apaga as cópias que passaram do limite de tempo, na pasta das cópias e na da nuvem.</summary>
+    public static List<Saida> ApagarVencidas(Ajustes ajustes, DateTime agora)
+    {
+        var saidas = new List<Saida>();
+        if (ajustes.DiasDeIdade <= 0 || !Directory.Exists(ajustes.Destino)) return saidas;
+        using var trava = Trava.Pegar(Arquivos.CaminhoReal(ajustes.Destino));
+        foreach (var (deposito, naNuvem) in Depositos(ajustes))
+            foreach (var c in Vencidas(deposito.Copias(), ajustes.DiasDeIdade, agora))
+                if (Arquivos.Apagar(c.Arquivo)) saidas.Add(new(Path.GetFileName(deposito.Pasta), c, naNuvem));
+        if (saidas.Count > 0) ListaDeCopias.Atualizar(ajustes);
+        return saidas;
+    }
+
+    static IEnumerable<(Deposito, bool NaNuvem)> Depositos(Ajustes a) =>
+        Deposito.Listar(a.Destino).Select(d => (d, false)).Concat(Deposito.Listar(a.DestinoExtra).Select(d => (d, true)));
+}
+
+/// <summary>
+/// Protege a limpeza por tempo de um relógio errado: se o PC pular para o futuro, todas as cópias
+/// pareceriam velhas. Depois de um salto, espera um dia inteiro antes de confiar na data de novo.
+/// </summary>
+public sealed class RelogioDeConfianca(string arquivo)
+{
+    static readonly TimeSpan Salto = TimeSpan.FromDays(15), Prova = TimeSpan.FromDays(1);
+
+    sealed record Visto(DateTime Desde, DateTime Ultima);
+
+    public bool Confiavel(DateTime agoraUtc)
+    {
+        Visto? v = null;
+        try { v = JsonSerializer.Deserialize<Visto>(File.ReadAllText(arquivo)); }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+        if (v is null || agoraUtc < v.Ultima || agoraUtc - v.Ultima > Salto) v = new(agoraUtc, agoraUtc);
+        Arquivos.GravarSeguro(arquivo, JsonSerializer.Serialize(v with { Ultima = agoraUtc }));
+        return agoraUtc - v.Desde >= Prova;
     }
 }

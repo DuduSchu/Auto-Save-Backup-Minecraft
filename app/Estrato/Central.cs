@@ -69,9 +69,28 @@ public sealed class Central
             while (true)
             {
                 if (Ajustes is { Configurado: true, CopiaAutomatica: true }) Vigia.Passo();
+                LimparPorTempo();
                 Thread.Sleep(5000);
             }
         }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Vigia" }.Start();
+    }
+
+    long _proximaLimpeza;
+
+    // Uma vez por hora confere se alguma cópia passou do limite de tempo. Nunca com o jogo aberto ou outra tarefa em andamento.
+    void LimparPorTempo()
+    {
+        if (Ajustes is not { Configurado: true, DiasDeIdade: > 0 } || Environment.TickCount64 < _proximaLimpeza || Ocupado || Vigia!.Estado != Estado.Vigiando) return;
+        _proximaLimpeza = Environment.TickCount64 + 3_600_000;
+        try
+        {
+            if (!new RelogioDeConfianca(Path.Combine(_dados, "relogio.json")).Confiavel(DateTime.UtcNow)) return;
+            var sairam = Sozinho((_, _) => Limpeza.ApagarVencidas(Ajustes, DateTime.Now), avisar: false).GetAwaiter().GetResult();
+            foreach (var s in sairam)
+                Diario.Anotar(Diario.Tipo.Info, $"{s.Mundo}: apaguei a cópia de {s.Copia.Data:dd/MM/yyyy 'às' HH:mm}{(s.NaNuvem ? " da nuvem" : "")}, que passou do limite de tempo.");
+            if (sairam.Count > 0) Mudou?.Invoke();
+        }
+        catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { Diario.Anotar(Diario.Tipo.Info, $"A limpeza por tempo fica para depois. {e.Message}"); }
     }
 
     // ---------- Lista ----------
@@ -176,6 +195,7 @@ public sealed class Central
                 if (motivo != Motivo.Manual && !r.EmUso) AvisarFalha($"{nome}: {r.Texto}");
                 break;
         }
+        foreach (var c in r.Sairam) Diario.Anotar(Diario.Tipo.Info, $"{nome}: apaguei a cópia de {c.Data:dd/MM/yyyy 'às' HH:mm}, que passou do limite de dias.");
         if (r.FalhaExtra != "") Diario.Anotar(Diario.Tipo.Erro, $"{nome}: a cópia principal está boa, mas a da nuvem falhou. {r.FalhaExtra}");
     }
 
@@ -218,6 +238,18 @@ public sealed class Central
         var deposito = Deposito.Procurar(Ajustes.Destino, item.Pasta) ?? throw new Falha("Não achei a pasta das cópias deste mundo.");
         if (nota is not null) deposito.Anotar(copia.Nome, nota);
         if (fixar is { } f) deposito.Fixar(copia, f);
+        ListaDeCopias.Atualizar(Ajustes);
         return true;
     }, avisar: fixar is not null);   // uma nota não muda a tela, que já mostra o que foi escrito
+
+    /// <summary>Exclui uma cópia a pedido da pessoa. Vai para a Lixeira; a da nuvem, se houver, continua lá.</summary>
+    public Task<bool> Excluir(ItemDaLista item, Copia copia) => Sozinho((_, _) =>
+    {
+        using var trava = Trava.Pegar(Arquivos.CaminhoReal(Ajustes.Destino));
+        if (!File.Exists(copia.Arquivo)) throw new Falha("Esta cópia já não está na pasta.");
+        Arquivos.MandarParaLixeira(copia.Arquivo);
+        ListaDeCopias.Atualizar(Ajustes);
+        Diario.Anotar(Diario.Tipo.Info, $"{item.Nome}: a cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} foi excluída a pedido.");
+        return true;
+    });
 }
