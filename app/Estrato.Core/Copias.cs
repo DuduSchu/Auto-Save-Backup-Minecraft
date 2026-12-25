@@ -96,6 +96,10 @@ public static partial class FormatoDaCopia
                 throw new Falha($"A cópia tem um nome de arquivo que não é permitido: {caminho}");
     }
 
+    /// <summary>O Windows aceita este nome para uma pasta?</summary>
+    public static bool NomeAceito(string nome) =>
+        nome is not ("" or "." or "..") && !nome.Contains('/') && !Proibidos().IsMatch(nome) && !Reservados().IsMatch(nome);
+
     [GeneratedRegex(@"[\\:*?""<>|\x00-\x1f]|[. ]$")]
     private static partial Regex Proibidos();
     [GeneratedRegex(@"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", RegexOptions.IgnoreCase)]

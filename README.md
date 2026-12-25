@@ -28,7 +28,7 @@ Pronto. Depois disso, pode apagar o arquivo baixado: o programa se instala na su
 | **Percebe estragos** | Se o mundo ou um pedaço do terreno estiver danificado, avisa e fixa a última cópia boa. |
 | **Percebe atualizações** | Quando o mundo muda de versão, fixa a última cópia da versão anterior. |
 | **Volta no tempo** | Troca o mundo pela cópia escolhida. O atual não é apagado, e o botão **Desfazer** o traz de volta. |
-| **Abre como outro mundo** | Cria um mundo separado a partir da cópia, para comparar ou pegar algo de volta. |
+| **Abre como outro mundo** | Cria um mundo separado a partir da cópia, com o nome que você escolher, para comparar ou pegar algo de volta. |
 | **Traz de volta mundo apagado** | Mundos que saíram do jogo continuam na lista, com as cópias. |
 | **Mostra o que mudou** | Um mapa do terreno explorado destaca os chunks que mudaram desde a cópia. |
 | **Fixa e anota** | Uma cópia fixada nunca sai na limpeza. A nota ajuda a lembrar: "antes de mexer na redstone". |

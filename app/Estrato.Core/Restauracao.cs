@@ -68,12 +68,54 @@ public sealed class Restauracao(Func<bool> jogoAberto)
         }
     }
 
-    /// <summary>Extrai a cópia como outro mundo, sem tocar no atual. Devolve o nome da pasta criada.</summary>
-    public static string AbrirComoNovo(string arquivo, Ajustes ajustes, IProgress<Progresso>? progresso = null, CancellationToken parar = default)
+    public const int MaximoDoNome = 100;
+
+    /// <summary>
+    /// Nomes que um mundo novo não pode usar: os que já estão na pasta de saves e os de mundos que saíram do jogo
+    /// mas ainda têm cópias. Sem isso, as cópias do mundo novo se misturariam às do antigo e as apagariam com o tempo.
+    /// </summary>
+    public static HashSet<string> NomesUsados(string saves, Ajustes ajustes)
+    {
+        var usados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (Directory.Exists(saves)) usados.UnionWith(Directory.EnumerateFileSystemEntries(saves).Select(p => Path.GetFileName(p)));
+        foreach (var destino in new[] { ajustes.Destino, ajustes.DestinoExtra })
+            foreach (var d in Deposito.Listar(destino))
+                if (Path.GetDirectoryName(d.Origem) is { } pasta && Arquivos.MesmoCaminho(pasta, saves)
+                    && Directory.EnumerateFiles(d.Pasta, "*.zip", SearchOption.AllDirectories).Any()) usados.Add(Path.GetFileName(d.Origem));
+        return usados;
+    }
+
+    /// <summary>Um nome livre com a data da cópia, para quem não quiser inventar outro.</summary>
+    public static string SugerirNome(string mundo, DateTime data, ISet<string> usados)
+    {
+        var fim = $" (cópia de {data:yyyy-MM-dd HH-mm})";
+        var inicio = mundo.Length + fim.Length + 4 > MaximoDoNome ? mundo[..(MaximoDoNome - fim.Length - 4)] : mundo;
+        var nome = inicio + fim;
+        for (var n = 2; usados.Contains(nome); n++) nome = $"{inicio}{fim} {n}";
+        return nome;
+    }
+
+    /// <summary>Por que este nome não serve, ou nada se estiver tudo certo.</summary>
+    public static string? ProblemaNoNome(string nome, ISet<string> usados) =>
+        nome == "" ? "Digite um nome para o mundo."
+        : nome.Length > MaximoDoNome ? $"O nome pode ter até {MaximoDoNome} caracteres."
+        : nome.IndexOfAny(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) >= 0 ? "O Windows não aceita estes caracteres no nome: \\ / : * ? \" < > |"
+        : nome.EndsWith('.') ? "O nome não pode terminar com ponto."
+        : !FormatoDaCopia.NomeAceito(nome) ? "O Windows não aceita este nome. Escolha outro."
+        : usados.Contains(nome) ? "Já existe um mundo, ou cópias de um mundo, com este nome. Escolha outro."
+        : null;
+
+    /// <summary>
+    /// Extrai a cópia como outro mundo, sem tocar no atual. O nome vale para a pasta e para o título na lista do jogo.
+    /// </summary>
+    public static string AbrirComoNovo(string arquivo, string nome, Ajustes ajustes, IProgress<Progresso>? progresso = null, CancellationToken parar = default)
     {
         Manifesto m;
         using (var zip = FormatoDaCopia.Abrir(arquivo)) m = FormatoDaCopia.LerManifesto(zip);
         var saves = Path.GetDirectoryName(Localizar(m, ajustes))!;
+        nome = nome.Trim();
+        void ExigirNomeLivre() { if (ProblemaNoNome(nome, NomesUsados(saves, ajustes)) is { } p) throw new Falha(p); }
+        ExigirNomeLivre();
         var trabalho = Trabalho(saves);
         var preparo = Path.Combine(trabalho, $"preparando_{DateTime.Now.ToString(DataLonga)}");
         try
@@ -81,9 +123,8 @@ public sealed class Restauracao(Func<bool> jogoAberto)
             Directory.CreateDirectory(preparo);
             ExigirEspaco(trabalho, arquivo);
             FormatoDaCopia.Conferir(arquivo, progresso, parar, preparo);
-            var data = FormatoDaCopia.DataDe(arquivo) ?? DateTime.Now;
-            var nome = $"{m.mundo} (cópia de {data:yyyy-MM-dd HH-mm})";
-            for (var n = 2; Directory.Exists(Path.Combine(saves, nome)); n++) nome = $"{m.mundo} (cópia de {data:yyyy-MM-dd HH-mm}) {n}";
+            Mundos.MudarTitulo(preparo, nome);
+            ExigirNomeLivre();   // outro mundo pode ter aparecido durante a extração
             Mover(preparo, Path.Combine(saves, nome));
             return nome;
         }
