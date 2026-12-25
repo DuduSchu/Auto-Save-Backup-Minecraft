@@ -46,7 +46,6 @@ public sealed class Vigia
     public Estado Estado { get; private set; } = Estado.Vigiando;
     /// <summary>A pessoa pediu para não esperar o launcher desta vez.</summary>
     public bool IgnorarLauncher { get; set; }
-    public event Action<Estado>? Mudou;
     public event Action<string>? Avisou;
 
     public Vigia(ISonda sonda, Func<Ajustes> ajustes, Func<Motivo, double, string, List<Resultado>> copiar, string pastaDeDados,
@@ -73,7 +72,7 @@ public sealed class Vigia
     void GravarSessao() => Arquivos.GravarSeguro(_arquivoDaSessao, JsonSerializer.Serialize(_sessao));
 
     void Avisar(string texto) => Avisou?.Invoke(texto);
-    void Ir(Estado e) { if (Estado != e) { Estado = e; Mudou?.Invoke(e); } }
+    void Ir(Estado e) => Estado = e;
 
     /// <summary>Um passo da vigia. Chamado a cada poucos segundos. Um erro inesperado não encerra a proteção.</summary>
     public void Passo()
@@ -150,7 +149,17 @@ public sealed class Vigia
             emUso = r.Any(x => x.EmUso);
             falhou = r.Any(x => x.Situacao == Situacao.Falhou && !x.EmUso || x.FalhaExtra != "");
         }
-        catch (Falha e) { emUso = e.Tipo == TipoDeFalha.EmUso; falhou = !emUso; Avisar(e.Message); }
+        catch (OperationCanceledException)
+        {
+            // Quem cancelou não quer que ela recomece sozinha. A sessão continua anotada e soma para a próxima.
+            Avisar("Cópia cancelada. A próxima vem depois que você jogar de novo, ou pelo botão Copiar agora.");
+            (_falta, _falhas) = (null, 0);
+            Ir(Estado.Vigiando);
+            return;
+        }
+        // Quem copia já anotou o motivo no diário
+        catch (Falha e) { emUso = e.Tipo == TipoDeFalha.EmUso; falhou = !emUso; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { falhou = true; }
 
         if (!emUso && !falhou)
         {
@@ -182,46 +191,5 @@ public sealed class Vigia
                 ultima = Math.Max(ultima, a.LastWriteTimeUtc.Ticks);
             }
         return $"{quantos}|{tamanho}|{ultima}";
-    }
-}
-
-/// <summary>O que o programa fez, para a tela Diário. Uma linha por acontecimento.</summary>
-public sealed class Diario(string arquivo)
-{
-    public enum Tipo { Info, Copia, Aviso, Erro }
-    public sealed record Linha(DateTime Quando, Tipo Tipo, string Texto);
-
-    readonly Lock _um = new();
-
-    public event Action? Mudou;
-
-    public void Anotar(Tipo tipo, string texto)
-    {
-        lock (_um)
-            try   // uma falha no diário (disco cheio) não pode derrubar o programa
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(arquivo)!);
-                if (File.Exists(arquivo) && new FileInfo(arquivo).Length > 1 << 20) File.Move(arquivo, arquivo + ".antigo", true);
-                File.AppendAllText(arquivo, JsonSerializer.Serialize(new Linha(DateTime.Now, tipo, texto), Compacto) + "\n");
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        Mudou?.Invoke();
-    }
-
-    static readonly JsonSerializerOptions Compacto = new() { Encoder = Arquivos.Json.Encoder };
-
-    /// <summary>As últimas linhas, da mais nova para a mais antiga.</summary>
-    public List<Linha> Ler(int quantas = 200)
-    {
-        lock (_um)
-        {
-            var linhas = new List<Linha>();
-            if (!File.Exists(arquivo)) return linhas;
-            foreach (var texto in File.ReadLines(arquivo).TakeLast(quantas))
-                try { if (JsonSerializer.Deserialize<Linha>(texto) is { } l) linhas.Add(l); }
-                catch (JsonException) { }   // linha cortada por uma queda de luz
-            linhas.Reverse();
-            return linhas;
-        }
     }
 }

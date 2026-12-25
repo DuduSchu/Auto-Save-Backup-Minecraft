@@ -17,6 +17,8 @@ Pronto. Depois disso, pode apagar o arquivo baixado: o programa se instala na su
 
 **Já usava a ferramenta em PowerShell?** Só abra o Estrato. Ele aproveita a configuração e as cópias que você já tem e desliga o monitor antigo. Nenhum arquivo é apagado.
 
+**Já tem o Estrato e quer atualizar?** Baixe o `Estrato.exe` novo na mesma página e abra. Ele troca a versão antiga sozinho e mantém seus ajustes e suas cópias.
+
 ## O que ele faz
 
 | Função | Como funciona |
@@ -30,7 +32,7 @@ Pronto. Depois disso, pode apagar o arquivo baixado: o programa se instala na su
 | **Traz de volta mundo apagado** | Mundos que saíram do jogo continuam na lista, com as cópias. |
 | **Mostra o que mudou** | Um mapa do terreno explorado destaca os chunks que mudaram desde a cópia. |
 | **Fixa e anota** | Uma cópia fixada nunca sai na limpeza. A nota ajuda a lembrar: "antes de mexer na redstone". |
-| **Segunda pasta** | Leva a cópia mais nova também para o Google Drive ou outro disco (opcional). |
+| **Backup em nuvem** | Leva a cópia mais nova também para a pasta do Google Drive, OneDrive, Dropbox ou iCloud Drive, ou para outra que você escolher (opcional). |
 
 ### Quando uma cópia é feita e quanto tempo fica
 
@@ -56,13 +58,14 @@ E:\Backups Minecraft
         └── 2026-12-01_20-00-00.zip
 ```
 
-São arquivos `.zip` comuns: mesmo sem o Estrato, dá para abrir e copiar o mundo de dentro. Não renomeie, porque o programa usa o nome para saber a data.
+Cada mundo tem uma pasta com o nome dele, e cada cópia é um arquivo `.zip` ali dentro. O mundo do jogo não sai do lugar. São arquivos comuns: mesmo sem o Estrato, dá para abrir e copiar o mundo de dentro. Não renomeie, porque o programa usa o nome para saber a data.
 
 ## Cuidados
 
 - **Guarde as cópias em outro disco.** O Estrato já sugere um, se houver, e avisa quando as duas coisas estão no mesmo.
 - **Depois de voltar no tempo**, o mundo trocado fica em `restauracao_de_saves`, ao lado da pasta `saves`, e ocupa espaço até você apagar.
 - **Versão nova:** os testes usam mundos fictícios. Mantenha uma cópia manual até confirmar com o seu jogo.
+- **Backup em nuvem:** o Estrato só grava na pasta do serviço. Quem envia é o aplicativo dele, que precisa estar instalado e com espaço na conta.
 - **Privacidade:** o programa não usa internet nem envia nada. Este repositório é **público**: nunca coloque seus saves nele.
 
 ## Remover

@@ -1,0 +1,184 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Estrato.Core;
+using static Estrato.Tema;
+
+namespace Estrato;
+
+public sealed class TelaDeAjustes : UserControl
+{
+    readonly Central _central;
+    readonly JanelaPrincipal _janela;
+    readonly ScrollViewer _rolagem = new();
+
+    public TelaDeAjustes(Central central, JanelaPrincipal janela)
+    {
+        (_central, _janela) = (central, janela);
+        Content = _rolagem;
+        Montar();
+    }
+
+    /// <summary>
+    /// Grava a mudança na hora. Se for inválida, explica e mostra de novo o que valia.
+    /// A tela só é refeita quando a mudança acrescenta ou tira itens dela.
+    /// </summary>
+    async Task<bool> Mudar(Action<Ajustes> mudar, bool refazer = false)
+    {
+        var deu = await _janela.Tentar("Esta mudança não foi feita", () =>
+        {
+            var novos = _central.Ajustes.Clonar();
+            mudar(novos);
+            novos.Validar();
+            _central.Salvar(novos);
+            return Task.CompletedTask;
+        }, mesmoOcupado: true);   // a cópia em andamento segue com os ajustes de quando começou
+        if (!deu || refazer) Montar();
+        return deu;
+    }
+
+    // Monta tudo à parte e troca de uma vez: se for chamada de novo no meio, nada aparece repetido
+    void Montar()
+    {
+        var a = _central.Ajustes;
+        var tela = Coluna(30, Titulo("Ajustes", 34), CopiaAutomatica(a), OndeGuardar(a), BackupEmNuvem(a), OQueCopiar(a), Sobre());
+        (tela.MaxWidth, tela.HorizontalAlignment, tela.Margin) = (720, HorizontalAlignment.Left, new Thickness(28, 24, 28, 28));
+        _rolagem.Content = tela;
+    }
+
+    Control CopiaAutomatica(Ajustes a) => Parte("Quando copiar", "O que for pulado por estas regras não se perde: soma para a próxima sessão.",
+        Chave("Copiar sozinho quando o jogo fechar", a.CopiaAutomatica, v => Mudar(x => x.CopiaAutomatica = v)),
+        Chave("Esperar o launcher fechar também", a.EsperarLauncher, v => Mudar(x => x.EsperarLauncher = v)),
+        OperatingSystem.IsWindows() ? Chave("Abrir junto com o Windows", Instalacao.IniciaComWindows(), IniciarComWindows) : null,
+        new CampoDeNumero("Pular sessões com menos de", "minutos", a.MinutosMinimos, 0, 600, v => Mudar(x => x.MinutosMinimos = v)),
+        new CampoDeNumero("Pular se mudou menos de", "MB", a.MudancaMinimaMB, 0, 1000, v => Mudar(x => x.MudancaMinimaMB = v)));
+
+    async Task IniciarComWindows(bool ligar)
+    {
+        var deu = await _janela.Tentar("Esta mudança não foi feita", () =>
+        {
+            if (!OperatingSystem.IsWindows()) return Task.CompletedTask;
+            if (ligar && !Instalacao.Instalado) Instalacao.Instalar(Environment.ProcessPath!);   // a pasta do programa foi apagada
+            Instalacao.IniciarComWindows(ligar);
+            return Task.CompletedTask;
+        }, mesmoOcupado: true);
+        if (!deu) Montar();
+    }
+
+    Control OndeGuardar(Ajustes a) => Parte("Onde guardar", "Cada cópia é um arquivo .zip, guardado em uma pasta com o nome do mundo. O mundo do jogo não é movido nem alterado.",
+        new Grid
+        {
+            ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12,
+            Children = { Coluna(0, T("Pasta das cópias", 15), Caminho(a.Destino)), Botao("Trocar", TrocarDestino).Em(1) },
+        },
+        new CampoDeNumero("Guardar os últimos", "dias com cópia", a.DiasGuardados, 1, 365, v => Mudar(x => x.DiasGuardados = (int)v)),
+        T("Fica uma cópia por dia, a mais nova. As fixadas não entram na conta.", 14, Apagado));
+
+    async Task TrocarDestino()
+    {
+        var atual = _central.Ajustes.Destino;
+        if (await _janela.EscolherPasta("Onde guardar as cópias") is not { } nova || Arquivos.MesmoCaminho(nova, atual)) return;
+        if (await _janela.Perguntar("Trocar a pasta das cópias?", $"As próximas cópias vão para {nova}. As que já existem continuam em {atual} e só voltam a aparecer aqui se você escolher aquela pasta de novo.", "Trocar"))
+            await Mudar(x => x.Destino = nova, refazer: true);
+    }
+
+    Control BackupEmNuvem(Ajustes a)
+    {
+        var dias = new CampoDeNumero("Na nuvem, guardar os últimos", "dias com cópia", a.DiasNoExtra, 1, 365, v => Mudar(x => x.DiasNoExtra = (int)v)) { IsVisible = a.DestinoExtra != "" };
+        return Parte("Backup em nuvem", "Uma segunda cópia, fora do computador.",
+            new EscolhaDaNuvem(_janela, a.DestinoExtra, async pasta =>
+            {
+                var deu = await Mudar(x => x.DestinoExtra = pasta);
+                if (deu) dias.IsVisible = pasta != "";
+                return deu;
+            }), dias);
+    }
+
+    // Cada launcher com os mundos dele logo abaixo
+    Control OQueCopiar(Ajustes a)
+    {
+        var itens = new List<Control>();
+        // Um launcher pode ter mais de uma pasta; aparece uma vez só. Pastas avulsas aparecem uma a uma.
+        foreach (var grupo in a.Fontes.GroupBy(f => f.Nome == Launchers.PastaAvulsa ? f.Caminho : f.Nome))
+        {
+            var caminhos = grupo.Select(f => f.Caminho).ToHashSet();
+            var ligado = grupo.Any(f => f.Ativa);
+            var chave = Chave(grupo.First().Nome, ligado, v => Mudar(x => { foreach (var f in x.Fontes.Where(f => caminhos.Contains(f.Caminho))) f.Ativa = v; }, refazer: true));
+            var parte = Coluna(6, chave);
+            foreach (var f in grupo)
+            {
+                var achou = Arquivos.Expandir(f.Caminho).Count > 0;
+                parte.Children.Add(Caminho(Environment.ExpandEnvironmentVariables(f.Caminho) + (achou ? "" : " (pasta não encontrada)")).Margem(54, -6, 0, 0));
+            }
+            if (ligado) foreach (var m in MundosDe([.. grupo])) parte.Children.Add(ChaveDoMundo(a, m).Margem(54, 0, 0, 0));
+            if (grupo.First().Nome == Launchers.PastaAvulsa)
+                parte.Children.Add(Linha(0, Botao("Tirar da lista", () => Mudar(x => x.Fontes.RemoveAll(f => caminhos.Contains(f.Caminho)), refazer: true))).Margem(54, 0, 0, 0));
+            itens.Add(parte);
+        }
+        itens.Add(Linha(0, Botao("Adicionar outra pasta de mundos", AdicionarFonte)));
+        return Parte("O que copiar", "Desligar um launcher ou um mundo para a cópia automática dele. As cópias já feitas continuam guardadas.", [.. itens]);
+    }
+
+    static List<Mundo> MundosDe(List<Fonte> fontes)
+    {
+        try { return Mundos.Listar(new Ajustes { Fontes = fontes }); }
+        catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    Control ChaveDoMundo(Ajustes a, Mundo m) => Chave(m.Nome, !a.MundosFora.Any(f => Arquivos.MesmoCaminho(f, m.Pasta)), v => Mudar(x =>
+    {
+        x.MundosFora.RemoveAll(f => Arquivos.MesmoCaminho(f, m.Pasta));
+        if (!v) x.MundosFora.Add(m.Pasta);
+    }));
+
+    async Task AdicionarFonte()
+    {
+        if (await _janela.EscolherPasta("Pasta de mundos (saves)") is not { } p) return;
+        // Quem escolher a pasta do jogo ou de um mundo quase sempre quer a pasta "saves"
+        if (Directory.Exists(Path.Combine(p, "saves"))) p = Path.Combine(p, "saves");
+        else if (File.Exists(Path.Combine(p, "level.dat"))) p = Path.GetDirectoryName(p)!;
+        await Mudar(x =>
+        {
+            if (x.Fontes.FirstOrDefault(f => Arquivos.MesmoCaminho(Environment.ExpandEnvironmentVariables(f.Caminho), p)) is { } ja) ja.Ativa = true;
+            else x.Fontes.Add(new Fonte { Nome = Launchers.NomeDe(p), Caminho = p, Ativa = true });
+        }, refazer: true);
+    }
+
+    Control Sobre() => Parte($"Estrato {Programa.Versao.ToString(3)}", "O Estrato não usa internet nem envia nada. Projeto independente, sem ligação com a Mojang ou a Microsoft.",
+        Quebra(Botao("Página do projeto", () => Aplicativo.Abrir("https://github.com/DuduSchu/Auto-Save-Backup-Minecraft")),
+            Botao("Pasta do programa", () => Aplicativo.Abrir(_central.Dados)),
+            OperatingSystem.IsWindows() ? Botao("Remover do Windows", Remover) : null));
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    async Task Remover()
+    {
+        if (!await _janela.Perguntar("Remover o Estrato do Windows?", "A cópia automática para, e o programa deixa de abrir com o PC. Suas cópias e seus mundos continuam onde estão.", "Remover")) return;
+        await _janela.Tentar("Não consegui remover", [System.Runtime.Versioning.SupportedOSPlatform("windows")] async () =>
+        {
+            Instalacao.Remover();
+            var novos = _central.Ajustes.Clonar();
+            novos.CopiaAutomatica = false;
+            _central.Salvar(novos);
+            Montar();
+            await _janela.Avisar("Removido", $"Para terminar, feche o Estrato e apague a pasta {Path.GetDirectoryName(Instalacao.Programa)}. Ela contém só o programa.");
+            Aplicativo.Abrir(Path.GetDirectoryName(Instalacao.Programa)!);
+        });
+    }
+
+    // ---------- Peças ----------
+
+    static Control Parte(string titulo, string texto, params Control?[] itens) =>
+        Coluna(10, [Coluna(2, Titulo(titulo, 22), T(texto, 14, Apagado)), .. itens]);
+
+    static TextBlock Caminho(string caminho) => new() { Text = caminho, FontSize = 13, Foreground = Apagado, TextTrimming = TextTrimming.PrefixCharacterEllipsis };
+
+    static Control Chave(string texto, bool ligada, Func<bool, Task> mudou)
+    {
+        var c = new ToggleSwitch { IsChecked = ligada }.Descrito(texto);
+        c.IsCheckedChanged += async (_, _) => await mudou(c.IsChecked == true);
+        var t = T(texto, 15).Em(1);
+        t.VerticalAlignment = VerticalAlignment.Center;
+        return new Grid { ColumnDefinitions = new("54,*"), Children = { c, t } };
+    }
+}

@@ -18,6 +18,7 @@ public sealed class TelaDoMundo : UserControl
     readonly DesenhoDoMapa _mapa = new();
     readonly TextBlock _legenda = T("", 14, Apagado);
     Dimensao _dimensao;
+    Task _anotando = Task.CompletedTask;
     CancellationTokenSource _lendo = new();
 
     public string Pasta => _item.Pasta;
@@ -58,14 +59,14 @@ public sealed class TelaDoMundo : UserControl
         figura.VerticalAlignment = VerticalAlignment.Top;
         var copiar = Botao("Copiar agora", CopiarAgora, "copiar").Em(2);
         copiar.VerticalAlignment = VerticalAlignment.Top;
-        copiar.IsVisible = Existe && Mundos.Listar(_central.Ajustes).Any(m => m.Pasta == _item.Pasta);
+        copiar.IsVisible = _item.NoJogo;
         return new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 18, Children = { figura, Coluna(2, Titulo(_item.Titulo, 34), T(texto, 15, Existe ? Apagado : Perigo)).Em(1), copiar } };
     }
 
     Control SemCopias()
     {
         var c = Coluna(10, Titulo("Nenhuma camada ainda", 24),
-            T("A primeira cópia deste mundo é feita quando você fechar o jogo e o launcher. Se preferir, faça agora.", 16, Apagado));
+            T("A primeira cópia deste mundo é feita quando você fechar o jogo e o launcher. Se preferir, faça agora. Ela será um arquivo .zip dentro de uma pasta com o nome do mundo.", 16, Apagado));
         (c.MaxWidth, c.HorizontalAlignment) = (520, HorizontalAlignment.Left);
         return c;
     }
@@ -75,7 +76,7 @@ public sealed class TelaDoMundo : UserControl
         var r = (await _central.Copiar(Motivo.Manual, soEste: _item.Pasta)).Single();
         if (r.Situacao == Situacao.Falhou) throw new Falha(r.Texto);
         if (r.Situacao == Situacao.Igual) await _janela.Avisar("Já está em dia", "Nada mudou neste mundo desde a última cópia.");
-        if (r.FalhaExtra != "") await _janela.Avisar("A segunda pasta ficou sem a cópia", $"A cópia principal está pronta e conferida. {r.FalhaExtra}");
+        if (r.FalhaExtra != "") await _janela.Avisar("A nuvem ficou sem a cópia", $"A cópia principal está pronta e conferida. {r.FalhaExtra}");
     });
 
     // ---------- As camadas ----------
@@ -147,21 +148,32 @@ public sealed class TelaDoMundo : UserControl
         ToolTip.SetTip(novo, "Cria um mundo separado a partir da cópia. O atual não muda.");
         var conferir = Botao("Conferir", () => Conferir(c));
         ToolTip.SetTip(conferir, "Relê a cópia inteira e compara com o original");
-        var fixar = Botao(c.Fixada ? "Soltar" : "Fixar", () => _janela.Tentar("Não consegui mudar a cópia", () => _central.Marcar(_item, c, fixar: !c.Fixada)));
+        var fixar = Botao(c.Fixada ? "Soltar" : "Fixar", async () =>
+        {
+            await _anotando;   // a nota que estava sendo escrita é gravada antes
+            await _janela.Tentar("Não consegui mudar a cópia", () => _central.Marcar(_item, c, fixar: !c.Fixada));
+        });
         ToolTip.SetTip(fixar, c.Fixada ? "A cópia volta a seguir a regra dos dias" : "Uma cópia fixada nunca é apagada pela limpeza");
         voltar.IsEnabled = novo.IsEnabled = conferir.IsEnabled = c.Problema == "";
 
         var nota = new TextBox { Text = c.Nota, PlaceholderText = "Escreva uma nota, como \"antes de mexer na redstone\"", MaxLength = 120 }.Descrito("Nota da cópia");
-        async Task Anotar()
+        var gravada = c.Nota;
+        Task Anotar()
         {
-            if ((nota.Text ?? "").Trim() == c.Nota || _central.Ocupado) return;
-            await _janela.Tentar("Não consegui gravar a nota", () => _central.Marcar(_item, c, nota: nota.Text ?? ""));
+            var texto = (nota.Text ?? "").Trim();
+            if (texto == gravada) return Task.CompletedTask;
+            gravada = texto;
+            var i = _item.Copias.FindIndex(x => x.Nome == c.Nome);
+            if (i >= 0) _item.Copias[i] = _item.Copias[i] with { Nota = texto };
+            // Se houver uma cópia em andamento, a nota espera a vez dela
+            return _anotando = _janela.Tentar("Não consegui gravar a nota", () => _central.Marcar(_item, c, nota: texto), mesmoOcupado: true);
         }
         nota.LostFocus += async (_, _) => await Anotar();
         nota.KeyDown += async (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) await Anotar(); };
 
         _detalhe.Content = Coluna(14,
-            Coluna(4, T(Quando(c.Data), 24, forte: true), T(fatos, 15, Apagado), alerta == "" ? null : T(alerta, 15, c.Problema != "" ? Perigo : Ouro)),
+            Coluna(4, T(Quando(c.Data), 24, forte: true), T(fatos, 15, Apagado),
+                T($"Arquivo .zip: {c.Arquivo}", 13, Apagado), alerta == "" ? null : T(alerta, 15, c.Problema != "" ? Perigo : Ouro)),
             Quebra(voltar, novo, fixar, conferir, Botao("Mostrar na pasta", () => Aplicativo.MostrarNaPasta(c.Arquivo))),
             nota,
             Guardado());

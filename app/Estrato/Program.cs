@@ -28,7 +28,10 @@ static class Programa
                 // A pessoa abriu uma versão mais nova que a instalada: troca e continua por ela
                 unica.PedirParaSair();
                 if (!unica.Tomar(TimeSpan.FromMinutes(2))) { unica.PedirParaMostrar(); return 0; }   // há uma cópia longa em andamento
-                Instalacao.Instalar(Environment.ProcessPath!);
+                // Se não der para trocar (disco cheio, antivírus), volta a abrir a versão que já funciona
+                try { Instalacao.Instalar(Environment.ProcessPath!); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                { new Diario(Path.Combine(PastaDeDados, "diario.log")).Anotar(Diario.Tipo.Erro, $"Não consegui atualizar para a versão {Versao.ToString(3)}. {e.Message}"); }
                 unica.Dispose();
                 Process.Start(new ProcessStartInfo(Instalacao.Programa) { UseShellExecute = true });
                 return 0;

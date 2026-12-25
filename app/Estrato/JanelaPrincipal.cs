@@ -26,6 +26,7 @@ public sealed class JanelaPrincipal : Window
     string? _escolhido;      // pasta do mundo na tela
     string _onde = "mundo";  // mundo, diario ou ajustes
     int _rodada;
+    string _mostrado = "";   // o que a lista e a tela mostram agora, para só refazer se algo mudou
 
     public JanelaPrincipal(Central central)
     {
@@ -68,6 +69,7 @@ public sealed class JanelaPrincipal : Window
             return;
         }
         if (Content is Panel antigo) antigo.Children.Clear();
+        _mostrado = "";
         Button Menu(string texto, string onde) => Botao(texto, () => Ir(onde));
         var lateral = new DockPanel { Margin = new Thickness(14, 16) };
         var baixo = Coluna(12,
@@ -99,7 +101,7 @@ public sealed class JanelaPrincipal : Window
         foreach (var b in _mundos.Children.OfType<RadioButton>()) b.IsChecked = onde == "mundo" && Equals(b.Tag, _escolhido);
         if (onde == "diario") _tela.Content = TelaDoDiario.Criar(_central);
         else if (onde == "ajustes") _tela.Content = new TelaDeAjustes(_central, this);
-        else _ = Atualizar();
+        else { _mostrado = ""; _ = Atualizar(); }
     }
 
     public async Task Atualizar()
@@ -110,6 +112,9 @@ public sealed class JanelaPrincipal : Window
         try { itens = await _central.Listar(); }
         catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { if (_onde == "mundo") _tela.Content = Vazio("Não consegui ler os mundos", e.Message); return; }
         if (rodada != _rodada) return;   // já há uma leitura mais nova
+        var retrato = Retrato(itens);
+        if (retrato == _mostrado && (_onde != "mundo" || _tela.Content is TelaDoMundo)) return;
+        _mostrado = retrato;
         if (!itens.Any(i => i.Pasta == _escolhido)) _escolhido = itens.FirstOrDefault()?.Pasta;
 
         _mundos.Children.Clear();
@@ -131,7 +136,7 @@ public sealed class JanelaPrincipal : Window
                 },
             }.Descrito($"{item.Titulo}, {texto}");
             b.Classes.Add("linha");
-            b.Click += (_, _) => { _escolhido = item.Pasta; _onde = "mundo"; MostrarMundo(item); };
+            b.Click += (_, _) => { _escolhido = item.Pasta; _onde = "mundo"; MostrarMundo(item); _ = Atualizar(); };
             _mundos.Children.Add(b);
         }
         if (_onde != "mundo") return;
@@ -139,6 +144,9 @@ public sealed class JanelaPrincipal : Window
         else _tela.Content = Vazio("Nenhum mundo por aqui ainda", "Crie um mundo no Minecraft ou, em Ajustes, ligue a pasta de outro launcher.",
             Botao("Abrir ajustes", () => Ir("ajustes")));
     }
+
+    static string Retrato(List<ItemDaLista> itens) => string.Join('\n', itens.Select(i =>
+        $"{DateTime.Today:d}|{i.Pasta}|{i.Protecao}|{i.NoJogo}|{i.Ficha}|{Restauracao.UltimoGuardado(i.Pasta)}|{string.Join(';', i.Copias.Select(c => c.ToString()))}"));
 
     void MostrarMundo(ItemDaLista item)
     {
@@ -213,9 +221,9 @@ public sealed class JanelaPrincipal : Window
     }
 
     /// <summary>Roda uma ação e, se der errado, explica o motivo.</summary>
-    public async Task<bool> Tentar(string falhou, Func<Task> acao)
+    public async Task<bool> Tentar(string falhou, Func<Task> acao, bool mesmoOcupado = false)
     {
-        if (_central.Ocupado) { await Avisar("Um momento", "Já há uma cópia ou restauração em andamento. Espere terminar e tente de novo."); return false; }
+        if (_central.Ocupado && !mesmoOcupado) { await Avisar("Um momento", "Já há uma cópia ou restauração em andamento. Espere terminar e tente de novo."); return false; }
         try { await acao(); return true; }
         catch (OperationCanceledException) { return false; }
         catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException or InvalidDataException) { await Avisar(falhou, e.Message); return false; }

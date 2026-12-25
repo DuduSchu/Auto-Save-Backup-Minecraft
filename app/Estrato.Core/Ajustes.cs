@@ -20,7 +20,7 @@ public sealed class Ajustes
     public List<Fonte> Fontes { get; set; } = [];
     public string Destino { get; set; } = "";
     public int DiasGuardados { get; set; } = 5;
-    public string DestinoExtra { get; set; } = "";      // vazio = não usa
+    public string DestinoExtra { get; set; } = "";      // pasta do backup em nuvem; vazio = não usa
     public int DiasNoExtra { get; set; } = 3;
     public double MinutosMinimos { get; set; } = 10;    // 0 desliga a regra
     public double MudancaMinimaMB { get; set; } = 1;    // 0 desliga a regra
@@ -50,12 +50,12 @@ public sealed class Ajustes
     {
         if (!CaminhoCompleto(Destino)) throw new Falha("Escolha a pasta das cópias em Ajustes.", TipoDeFalha.Configuracao);
         if (DestinoExtra != "" && !CaminhoCompleto(DestinoExtra))
-            throw new Falha("A segunda pasta de cópias precisa do caminho completo, com a letra do disco.", TipoDeFalha.Configuracao);
+            throw new Falha("A pasta do backup em nuvem precisa do caminho completo, com a letra do disco.", TipoDeFalha.Configuracao);
         if (DiasGuardados < 1 || DiasNoExtra < 1) throw new Falha("Guarde cópias de pelo menos 1 dia.", TipoDeFalha.Configuracao);
         var destinos = new List<string> { Arquivos.CaminhoReal(Destino) };
         if (DestinoExtra != "") destinos.Add(Arquivos.CaminhoReal(DestinoExtra));
         if (destinos.Count == 2 && Arquivos.MesmoCaminho(destinos[0], destinos[1]))
-            throw new Falha("A segunda pasta de cópias é igual à primeira. Escolha outro lugar.", TipoDeFalha.Configuracao);
+            throw new Falha("A pasta do backup em nuvem é a mesma da pasta das cópias. Escolha outro lugar.", TipoDeFalha.Configuracao);
         foreach (var saves in Fontes.Where(f => f.Ativa).SelectMany(f => Arquivos.Expandir(f.Caminho)))
             foreach (var destino in destinos)
                 if (Arquivos.Dentro(destino, Arquivos.CaminhoReal(saves)))

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using Estrato.Core;
 using Xunit;
@@ -140,11 +141,122 @@ public sealed class TestesDaJanela : IDisposable
         janela.Ir("diario");
         await Esperar(janela, () => Textos(janela).Any(t => t.StartsWith("Consolidado: voltou")));
         Fotografar(janela, "diario");
+        janela.Height = 1150;
         janela.Ir("ajustes");
         await Task.Delay(200);
         Fotografar(janela, "ajustes");
         janela.Close();
         return true;   // sem devolver algo, o Dispatch não esperaria o teste terminar
+    }, CancellationToken.None);
+
+    // Aperta e solta o botão do mouse sobre um controle, como uma pessoa faria
+    static async Task Apertar(Window janela, Control alvo, int milissegundos = 40)
+    {
+        var ponto = alvo.TranslatePoint(new Point(alvo.Bounds.Width / 2, alvo.Bounds.Height / 2), janela)!.Value;
+        janela.MouseMove(ponto);
+        janela.MouseDown(ponto, MouseButton.Left);
+        await Task.Delay(milissegundos);
+        janela.MouseUp(ponto, MouseButton.Left);
+        await Task.Delay(60);
+    }
+
+    async Task<(JanelaPrincipal, Central)> AbrirAjustes()
+    {
+        f.Mundo();
+        var central = Central();
+        var janela = new JanelaPrincipal(central) { Height = 1200 };
+        janela.Show();
+        await Task.Delay(400);
+        janela.Ir("ajustes");
+        await Task.Delay(200);
+        return (janela, central);
+    }
+
+    [Fact]
+    public Task Cada_clique_no_numero_anda_exatamente_um() => Sessao.Dispatch<bool>(async () =>
+    {
+        var (janela, central) = await AbrirAjustes();
+        var campo = janela.GetVisualDescendants().OfType<CampoDeNumero>().First();
+        var (menos, mais) = (Botao(campo, "−"), Botao(campo, "+"));
+        for (var esperado = 9; esperado >= 0; esperado--)
+        {
+            await Apertar(janela, menos, esperado % 3 == 0 ? 700 : 40);   // segurar o botão também anda só 1
+            Assert.Equal(esperado, campo.Valor);
+            Assert.Equal(esperado, central.Ajustes.MinutosMinimos);
+        }
+        await Apertar(janela, menos);
+        Assert.Equal(0, campo.Valor);   // não passa do mínimo
+        for (var esperado = 1; esperado <= 12; esperado++) { await Apertar(janela, mais); Assert.Equal(esperado, campo.Valor); }
+
+        // Rolar a página com o mouse sobre o campo não muda o valor
+        var texto = campo.GetVisualDescendants().OfType<TextBox>().Single();
+        await Apertar(janela, texto);
+        janela.MouseWheel(texto.TranslatePoint(new Point(5, 5), janela)!.Value, new Vector(0, 1));
+        Assert.Equal(12, campo.Valor);
+
+        // Digitar, inclusive com vírgula; texto sem sentido volta ao que era
+        texto.Text = "2,5"; janela.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Assert.Equal(2.5, central.Ajustes.MinutosMinimos);
+        await Apertar(janela, mais); Assert.Equal(3, campo.Valor);
+        texto.Text = "abc"; janela.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Assert.Equal("3", texto.Text);
+        janela.Close();
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Ajustes_nunca_aparecem_repetidos() => Sessao.Dispatch<bool>(async () =>
+    {
+        var (janela, central) = await AbrirAjustes();
+        void Conferir()
+        {
+            var t = Textos(janela.GetVisualDescendants().OfType<TelaDeAjustes>().Single());
+            foreach (var titulo in new[] { "Ajustes", "Quando copiar", "Onde guardar", "Backup em nuvem", "O que copiar", "Minecraft Launcher" })
+                Assert.Equal(1, t.Count(x => x == titulo));
+        }
+        Conferir();
+        // Um número digitado e ainda não gravado, seguido de cliques que refazem a tela: era assim que ela se repetia
+        for (var i = 0; i < 4; i++)
+        {
+            var texto = janela.GetVisualDescendants().OfType<TextBox>().First();
+            await Apertar(janela, texto);
+            texto.Text = (20 + i).ToString();
+            var launcher = janela.GetVisualDescendants().OfType<ToggleSwitch>().First(c => Avalonia.Automation.AutomationProperties.GetName(c) == "Minecraft Launcher");
+            launcher.IsChecked = !launcher.IsChecked;
+            await Task.Delay(80);
+            Conferir();
+            Assert.Equal(20 + i, central.Ajustes.MinutosMinimos);
+        }
+
+        // Nuvem que não está no computador: explica e não muda nada
+        var dropbox = janela.GetVisualDescendants().OfType<RadioButton>().First(b => Equals(b.Tag, "Dropbox"));
+        Clicar(dropbox);
+        await Esperar(janela, () => Textos(janela).Contains("Não achei o Dropbox neste computador"));
+        Clicar(Botao(janela, "Entendi"));
+        await Task.Delay(80);
+        Assert.False(dropbox.IsChecked);
+        Assert.Equal("", central.Ajustes.DestinoExtra);
+        janela.Close();
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Nota_e_fixar_no_mesmo_clique() => Sessao.Dispatch<bool>(async () =>
+    {
+        f.Mundo(); f.Copiar();
+        var central = Central();
+        var janela = new JanelaPrincipal(central);
+        janela.Show();
+        await Esperar(janela, () => janela.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Fixar"));
+        var nota = janela.GetVisualDescendants().OfType<TextBox>().Single();
+        await Apertar(janela, nota);
+        nota.Text = "antes da ponte";
+        await Apertar(janela, Botao(janela, "Fixar"));   // sair do campo grava a nota; o clique não pode se perder
+        await Esperar(janela, () => !central.Ocupado && f.Copias()[0].Fixada);
+        Assert.Equal("antes da ponte", f.Copias()[0].Nota);
+        Assert.DoesNotContain("Um momento", Textos(janela));
+        janela.Close();
+        return true;
     }, CancellationToken.None);
 
     [Fact]
