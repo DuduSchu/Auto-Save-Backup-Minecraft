@@ -1,0 +1,52 @@
+# Compila e testa o Estrato no Windows. No master, publica a versão nova para baixar.
+name: Estrato
+on:
+  push:
+    branches: [master]
+  pull_request:
+permissions:
+  contents: read
+env:
+  AVALONIA_TELEMETRY_OPTOUT: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Testes
+        run: dotnet test app/Estrato.Testes
+      - name: Gerar o Estrato.exe
+        run: dotnet publish app/Estrato -c Release -r win-x64 -o publicado
+      - name: Usar o Estrato.exe de verdade
+        shell: powershell
+        run: ./app/testar-no-windows.ps1 -Programa "$PWD\publicado\Estrato.exe"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Estrato
+          path: publicado/Estrato.exe
+
+  publicar:
+    needs: windows
+    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # só este passo pode criar a versão para baixar
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Estrato
+      - name: Publicar, se a versão ainda não existir
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versao="v$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' app/Directory.Build.props)"
+          if gh release view "$versao" >/dev/null 2>&1; then echo "$versao já foi publicada"; exit 0; fi
+          sha256sum Estrato.exe | tee Estrato.exe.sha256
+          gh release create "$versao" Estrato.exe Estrato.exe.sha256 --target "$GITHUB_SHA" --title "Estrato ${versao#v}" \
+            --notes "Baixe o **Estrato.exe** e abra. Não precisa instalar mais nada."

@@ -1,0 +1,258 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Estrato.Core;
+using static Estrato.Tema;
+
+namespace Estrato;
+
+/// <summary>Um mundo: à esquerda, as cópias em camadas; à direita, a camada escolhida e o mapa.</summary>
+public sealed class TelaDoMundo : UserControl
+{
+    readonly Central _central;
+    readonly JanelaPrincipal _janela;
+    readonly ItemDaLista _item;
+    readonly ContentControl _detalhe = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    readonly DesenhoDoMapa _mapa = new();
+    readonly TextBlock _legenda = T("", 14, Apagado);
+    Dimensao _dimensao;
+    CancellationTokenSource _lendo = new();
+
+    public string Pasta => _item.Pasta;
+    /// <summary>A camada escolhida; nada se for a mais nova, para a tela acompanhar quando surgir outra.</summary>
+    public string? Lembrar => Escolhida == _item.Copias.FirstOrDefault()?.Nome ? null : Escolhida;
+    string? Escolhida { get; set; }
+
+    public TelaDoMundo(Central central, JanelaPrincipal janela, ItemDaLista item, string? escolhida)
+    {
+        (_central, _janela, _item) = (central, janela, item);
+        Escolhida = item.Copias.Any(c => c.Nome == escolhida) ? escolhida : item.Copias.FirstOrDefault()?.Nome;
+
+        var corpo = item.Copias.Count == 0 ? SemCopias() : new Grid
+        {
+            ColumnDefinitions = new("340,*"), ColumnSpacing = 28,
+            Children = { new ScrollViewer { Content = Camadas() }, new ScrollViewer { Content = Coluna(18, _detalhe, QuadroDoMapa()).Margem(0, 0, 14, 0) }.Em(1) },
+        };
+        Content = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 22, Margin = new Thickness(28, 24, 28, 20), Children = { Cabecalho(), corpo.Em(0, 1) } };
+        if (item.Copias.Count > 0) { MostrarDetalhe(); _ = LerMapa(); }
+        DetachedFromVisualTree += (_, _) => _lendo.Cancel();
+    }
+
+    bool Existe => _item.Protecao != Protecoes.Apagado;
+
+    Control Cabecalho()
+    {
+        var f = _item.Ficha;
+        var fatos = new List<string>();
+        if (f.Hardcore) fatos.Add("Hardcore"); else if (f.Modo != "") fatos.Add(f.Modo);
+        if (f.Versao != "") fatos.Add($"versão {f.Versao}");
+        if (f.Dia is { } dia) fatos.Add($"dia {dia:N0} no mundo");
+        if (f.HorasJogadas is { } h) fatos.Add(h >= 1 ? $"{h:N0} h jogadas" : "menos de 1 h jogada");
+        if (f.UltimaVez is { } u) fatos.Add($"jogado por último {NaFrase(u)}");
+        if (_item.Titulo != _item.Nome) fatos.Add($"pasta {_item.Nome}");
+        var texto = Existe ? string.Join(", ", fatos) : "Este mundo não está mais na pasta do jogo. Escolha uma cópia para trazê-lo de volta.";
+
+        var figura = Figura(_item, 64);
+        figura.VerticalAlignment = VerticalAlignment.Top;
+        var copiar = Botao("Copiar agora", CopiarAgora, "copiar").Em(2);
+        copiar.VerticalAlignment = VerticalAlignment.Top;
+        copiar.IsVisible = Existe && Mundos.Listar(_central.Ajustes).Any(m => m.Pasta == _item.Pasta);
+        return new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 18, Children = { figura, Coluna(2, Titulo(_item.Titulo, 34), T(texto, 15, Existe ? Apagado : Perigo)).Em(1), copiar } };
+    }
+
+    Control SemCopias()
+    {
+        var c = Coluna(10, Titulo("Nenhuma camada ainda", 24),
+            T("A primeira cópia deste mundo é feita quando você fechar o jogo e o launcher. Se preferir, faça agora.", 16, Apagado));
+        (c.MaxWidth, c.HorizontalAlignment) = (520, HorizontalAlignment.Left);
+        return c;
+    }
+
+    async Task CopiarAgora() => await _janela.Tentar("A cópia não foi feita", async () =>
+    {
+        var r = (await _central.Copiar(Motivo.Manual, soEste: _item.Pasta)).Single();
+        if (r.Situacao == Situacao.Falhou) throw new Falha(r.Texto);
+        if (r.Situacao == Situacao.Igual) await _janela.Avisar("Já está em dia", "Nada mudou neste mundo desde a última cópia.");
+        if (r.FalhaExtra != "") await _janela.Avisar("A segunda pasta ficou sem a cópia", $"A cópia principal está pronta e conferida. {r.FalhaExtra}");
+    });
+
+    // ---------- As camadas ----------
+
+    Control Camadas()
+    {
+        var lista = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
+        lista.Children.Add(Faixa(new Camada(null), 46, Existe ? "Agora" : "Vazio", Existe ? "O mundo como está no jogo" : "O mundo saiu do jogo"));
+        for (var i = 0; i < _item.Copias.Count; i++)
+        {
+            var c = _item.Copias[i];
+            // A espessura conta o tempo até a cópia anterior: dias sem cópia deixam uma camada mais grossa
+            var dias = i + 1 < _item.Copias.Count ? (c.Data - _item.Copias[i + 1].Data).TotalDays : 1;
+            var altura = 58 + Math.Clamp(dias, 0, 14) * 4;
+            var (extra, cor) = Etiqueta(c);
+            var b = new RadioButton
+            {
+                GroupName = "camadas", IsChecked = c.Nome == Escolhida,
+                Content = Faixa(new Camada(c), altura, Quando(c.Data), extra, cor),
+            }.Descrito($"Cópia de {Quando(c.Data)}. {extra}");
+            b.Classes.Add("linha");
+            b.Classes.Add("camada");
+            b.Click += (_, _) => { Escolhida = c.Nome; MostrarDetalhe(); _ = LerMapa(); };
+            lista.Children.Add(b);
+        }
+        lista.Children.Add(T("O cobre envelhece com a data da cópia. Quanto mais grossa a camada, mais tempo ela cobre.", 13, Apagado).Margem(0, 14, 0, 0));
+        return lista;
+    }
+
+    static Control Faixa(Camada camada, double altura, string titulo, string texto, IBrush? cor = null)
+    {
+        (camada.Height, camada.Width) = (altura, 120);
+        var textos = Coluna(1, new TextBlock { Text = titulo, FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Texto },
+            new TextBlock { Text = texto, FontSize = 13, Foreground = cor ?? Apagado, TextTrimming = TextTrimming.CharacterEllipsis }).Em(1);
+        textos.VerticalAlignment = VerticalAlignment.Center;
+        return new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14, Children = { camada, textos } };
+    }
+
+    static (string, IBrush?) Etiqueta(Copia c)
+    {
+        var tamanho = Arquivos.Tamanho(c.Tamanho);
+        if (c.Problema != "") return ("Não pôde ser lida", Perigo);
+        if (c.Manifesto.suspeita) return ($"{tamanho}, suspeita", Ouro);
+        return c.Fixada ? ($"{tamanho}, fixada", Ouro) : (tamanho, null);
+    }
+
+    // ---------- A camada escolhida ----------
+
+    Copia? Copia => _item.Copias.FirstOrDefault(c => c.Nome == Escolhida);
+
+    void MostrarDetalhe()
+    {
+        if (Copia is not { } c) return;
+        var origem = c.Manifesto.motivo switch
+        {
+            "fechamento" => "Feita sozinha, depois que o jogo fechou",
+            "inicializacao" => "Feita ao ligar o PC",
+            "manual" => "Feita a pedido",
+            _ => "",
+        };
+        var fatos = string.Join(", ", new[] { origem, c.Manifesto.versao == "" ? "" : $"versão {c.Manifesto.versao}", Arquivos.Tamanho(c.Tamanho) }.Where(t => t != ""));
+        var alerta = c.Problema != "" ? $"Esta cópia não pôde ser lida. {c.Problema}"
+            : !c.Manifesto.suspeita ? ""
+            : c.Manifesto.motivo == "inicializacao" ? "Suspeita: a sessão anterior não terminou direito, talvez por queda de luz. Prefira uma cópia mais antiga, se puder."
+            : "Suspeita: o mundo já parecia danificado quando esta cópia foi feita. Prefira uma mais antiga.";
+
+        var voltar = Botao(Existe ? "Voltar para esta cópia" : "Trazer o mundo de volta", () => Voltar(c), "voltar");
+        var novo = Botao("Abrir como outro mundo", () => ComoNovo(c));
+        ToolTip.SetTip(novo, "Cria um mundo separado a partir da cópia. O atual não muda.");
+        var conferir = Botao("Conferir", () => Conferir(c));
+        ToolTip.SetTip(conferir, "Relê a cópia inteira e compara com o original");
+        var fixar = Botao(c.Fixada ? "Soltar" : "Fixar", () => _janela.Tentar("Não consegui mudar a cópia", () => _central.Marcar(_item, c, fixar: !c.Fixada)));
+        ToolTip.SetTip(fixar, c.Fixada ? "A cópia volta a seguir a regra dos dias" : "Uma cópia fixada nunca é apagada pela limpeza");
+        voltar.IsEnabled = novo.IsEnabled = conferir.IsEnabled = c.Problema == "";
+
+        var nota = new TextBox { Text = c.Nota, PlaceholderText = "Escreva uma nota, como \"antes de mexer na redstone\"", MaxLength = 120 }.Descrito("Nota da cópia");
+        async Task Anotar()
+        {
+            if ((nota.Text ?? "").Trim() == c.Nota || _central.Ocupado) return;
+            await _janela.Tentar("Não consegui gravar a nota", () => _central.Marcar(_item, c, nota: nota.Text ?? ""));
+        }
+        nota.LostFocus += async (_, _) => await Anotar();
+        nota.KeyDown += async (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) await Anotar(); };
+
+        _detalhe.Content = Coluna(14,
+            Coluna(4, T(Quando(c.Data), 24, forte: true), T(fatos, 15, Apagado), alerta == "" ? null : T(alerta, 15, c.Problema != "" ? Perigo : Ouro)),
+            Quebra(voltar, novo, fixar, conferir, Botao("Mostrar na pasta", () => Aplicativo.MostrarNaPasta(c.Arquivo))),
+            nota,
+            Guardado());
+    }
+
+    // Depois de uma restauração, o mundo que estava no lugar continua guardado e pode voltar
+    Control? Guardado()
+    {
+        if (Restauracao.UltimoGuardado(_item.Pasta) is not { } g) return null;
+        var desfazer = Botao("Desfazer", async () =>
+        {
+            if (await _janela.Perguntar("Desfazer a restauração?", $"Volta o mundo que você trocou {NaFrase(g.Quando)}. O atual fica guardado no lugar dele.", "Desfazer", "voltar"))
+                await _janela.Tentar("Não consegui desfazer", () => _central.Voltar(_item.Pasta, g.Pasta));
+        }).Em(1);
+        return Caixa(new Grid
+        {
+            ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 10,
+            Children =
+            {
+                T($"O mundo que você trocou {NaFrase(g.Quando)} está guardado e ocupa espaço até você apagar a pasta.", 14, Apagado),
+                desfazer, Botao("Abrir pasta", () => Aplicativo.Abrir(Path.GetDirectoryName(g.Pasta)!)).Em(2),
+            },
+        }, 14);
+    }
+
+    async Task Voltar(Copia c)
+    {
+        var texto = Existe
+            ? $"O mundo volta a ser como era {NaFrase(c.Data)}. O que você tem hoje não é apagado: fica guardado e dá para desfazer."
+            : $"O mundo volta para o jogo como era {NaFrase(c.Data)}.";
+        if (c.Manifesto.suspeita) texto += "\n\nEsta cópia está marcada como suspeita. Se houver outra, prefira a outra.";
+        if (!await _janela.Perguntar(Existe ? "Voltar para esta cópia?" : "Trazer o mundo de volta?", texto, Existe ? "Voltar" : "Trazer de volta", "voltar")) return;
+        await _janela.Tentar("O mundo não foi trocado", async () =>
+        {
+            var guardado = await _central.Restaurar(c, _item.Nome);
+            await _janela.Avisar("Pronto, pode jogar", guardado is null ? "O mundo está de volta na pasta do jogo." : "O mundo foi trocado pela cópia. O que estava lá ficou guardado, e o botão Desfazer o traz de volta.");
+        });
+    }
+
+    async Task ComoNovo(Copia c) => await _janela.Tentar("O mundo novo não foi criado", async () =>
+    {
+        var nome = await _central.AbrirComoNovo(c);
+        await _janela.Avisar("Mundo criado", $"Ele aparece no Minecraft com o mesmo título do original. Para diferenciar, veja o nome da pasta logo abaixo do título: {nome}");
+    });
+
+    async Task Conferir(Copia c) => await _janela.Tentar("Esta cópia tem um problema", async () =>
+    {
+        await _central.Conferir(c, _item.Nome);
+        await _janela.Avisar("A cópia está íntegra", "Reli todos os arquivos dela e o conteúdo é igual ao do mundo original no momento da cópia.");
+    });
+
+    // ---------- O mapa ----------
+
+    Control QuadroDoMapa()
+    {
+        var abas = Linha(4);
+        foreach (var (d, nome) in new[] { (Dimensao.Superficie, "Superfície"), (Dimensao.Nether, "Nether"), (Dimensao.End, "End") })
+        {
+            var b = new RadioButton { GroupName = "dimensao", Content = T(nome, 14), IsChecked = d == _dimensao }.Descrito(nome);
+            b.Classes.Add("linha");
+            b.Click += (_, _) => { _dimensao = d; _ = LerMapa(); };
+            abas.Children.Add(b);
+        }
+        _mapa.Height = 250;
+        return Caixa(Coluna(12, new Grid { ColumnDefinitions = new("*,Auto"), Children = { Titulo("Terreno explorado", 20), abas.Em(1) } }, _mapa, _legenda), 18, Lateral);
+    }
+
+    async Task LerMapa()
+    {
+        _lendo.Cancel();
+        var lendo = _lendo = new CancellationTokenSource();
+        var (copia, dimensao) = (Copia, _dimensao);
+        try
+        {
+            var (agora, antes) = await Task.Run(() =>
+            {
+                var antes = copia is { Problema: "" } ? Mapa.DaCopia(copia.Arquivo, dimensao, lendo.Token) : null;
+                return (Existe ? Mapa.DoMundo(_item.Pasta, dimensao, lendo.Token) : antes ?? new Mapa(), antes);
+            }, lendo.Token);
+            if (lendo.IsCancellationRequested) return;
+            _mapa.Mostrar(agora, antes);
+            _mapa.IsVisible = agora.Regioes.Count > 0;
+            var mudados = antes is null ? 0 : Mapa.Mudados(agora, antes);
+            _legenda.Text = agora.Chunks == 0 ? "Nada explorado aqui."
+                : $"{agora.Chunks:N0} chunks explorados. " + (mudados == 0 ? "Nenhum mudou desde esta cópia." : $"Em cobre, os {mudados:N0} que mudaram desde esta cópia.");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is Falha or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            _mapa.IsVisible = false;
+            _legenda.Text = "Não consegui ler o terreno agora. Se o jogo estiver aberto, feche e tente de novo.";
+        }
+    }
+}

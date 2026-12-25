@@ -1,122 +1,91 @@
-# Backup de saves do Minecraft
+# Estrato
 
-Copia os seus mundos (saves) de **Minecraft Java no Windows** automaticamente **depois que você fecha o jogo e o launcher**. Se um mundo se perder por erro, queda de luz, exclusão acidental ou atualização, você volta para uma cópia recente.
+**Backup dos seus mundos de Minecraft Java no Windows, camada por camada.** Você fecha o jogo, e o Estrato guarda uma cópia sozinho. Se o mundo se perder por erro, queda de luz, exclusão ou atualização, você volta para o dia que quiser.
 
-- **Seu mundo não é alterado pela cópia:** o programa só lê os arquivos.
-- **Toda cópia é conferida** antes de ser considerada pronta.
-- **Não precisa instalar nada:** usa o PowerShell, que já vem no Windows.
-- **Não funciona com o Minecraft Bedrock.**
+![Janela do Estrato com as cópias do mundo em camadas e o mapa do terreno explorado](docs/imagens/mundo.png)
 
-> ⚠️ **Versão nova.** Os testes automáticos usam mundos fictícios; falta testar com o jogo de verdade. Até você confirmar que funciona no seu PC, mantenha também uma [cópia manual](#cópia-manual-plano-b).
+Cada cópia é uma **camada de cobre**: nasce laranja e vai oxidando até o verde com o passar dos dias. Quanto mais grossa a camada, mais tempo ela cobre.
 
-## 1. Instalar
+## Começar
 
-1. Nesta página, clique em **Code > Download ZIP**.
-2. Clique com o botão direito no arquivo baixado e escolha **Extrair Tudo**.
-3. Coloque a pasta em um lugar definitivo, como `Documentos\BackupMinecraft`.
-4. **Feche o Minecraft** e dê dois cliques em **`COMECE-AQUI.bat`**.
-   - Se o Windows mostrar um aviso de proteção, clique em **Mais informações > Executar assim mesmo**. Ele aparece porque o arquivo veio da internet.
-5. Espere aparecer **TUDO PRONTO**.
+1. Baixe o **`Estrato.exe`** na [página de versões](https://github.com/DuduSchu/Auto-Save-Backup-Minecraft/releases/latest) e abra.
+   - O Windows pode mostrar um aviso azul, porque o programa é novo e não tem assinatura paga. Clique em **Mais informações > Executar assim mesmo**.
+2. Confira a pasta das cópias. Ela é criada sozinha; não é preciso criar nada antes.
+3. Clique em **Proteger meus mundos**.
 
-Esse arquivo cria a configuração e a pasta das cópias, faz a primeira cópia e liga a cópia automática. Não precisa ser administrador. Use-o de novo se atualizar o programa ou mudar a pasta de lugar.
+Pronto. Depois disso, pode apagar o arquivo baixado: o programa se instala na sua conta do Windows, sem pedir administrador, e abre junto com o PC, ao lado do relógio.
 
-**Para confirmar que funciona:** entre em um mundo, feche o jogo **e o launcher**, espere cerca de 1 minuto e abra `status-monitor.bat`. Deve aparecer **Cópia concluída (fechamento)** ou, se a sessão foi curta, **Nenhuma cópia nova**.
+**Já usava a ferramenta em PowerShell?** Só abra o Estrato. Ele aproveita a configuração e as cópias que você já tem e desliga o monitor antigo. Nenhum arquivo é apagado.
 
-## 2. Configurar (opcional)
+## O que ele faz
 
-Só mexa se quiser mudar algo. Abra o `config.ini` no Bloco de Notas, ajuste, salve e abra `ligar-monitor.bat` para valer.
+| Função | Como funciona |
+|---|---|
+| **Copia sozinho** | Espera o jogo **e** o launcher fecharem e os arquivos pararem de ser gravados. |
+| **Confere tudo** | Relê a cópia inteira e compara com o original. Só depois ela substitui a anterior. |
+| **Percebe estragos** | Se o mundo ou um pedaço do terreno estiver danificado, avisa e fixa a última cópia boa. |
+| **Percebe atualizações** | Quando o mundo muda de versão, fixa a última cópia da versão anterior. |
+| **Volta no tempo** | Troca o mundo pela cópia escolhida. O atual não é apagado, e o botão **Desfazer** o traz de volta. |
+| **Abre como outro mundo** | Cria um mundo separado a partir da cópia, para comparar ou pegar algo de volta. |
+| **Traz de volta mundo apagado** | Mundos que saíram do jogo continuam na lista, com as cópias. |
+| **Mostra o que mudou** | Um mapa do terreno explorado destaca os chunks que mudaram desde a cópia. |
+| **Fixa e anota** | Uma cópia fixada nunca sai na limpeza. A nota ajuda a lembrar: "antes de mexer na redstone". |
+| **Segunda pasta** | Leva a cópia mais nova também para o Google Drive ou outro disco (opcional). |
 
-| Opção | Para que serve | Valor do modelo |
-|---|---|---|
-| `pastas_dos_saves` | Onde ficam os mundos | Pasta padrão do Minecraft Java |
-| `destino` | Onde guardar as cópias | `E:\Backups Minecraft` |
-| `copias_para_guardar` | De quantos dias guardar cópia, para cada mundo | `5` |
-| `minutos_minimos` | Sessões mais curtas não geram cópia automática | `10` |
-| `mudanca_minima_mb` | Mudanças menores, em MB, não geram cópia automática | `1` |
-| `espera_launcher_minutos` | Quanto esperar o launcher fechar (`0` = o tempo que for) | `0` |
-| `destino_extra` | Segundo lugar para a cópia mais nova (opcional) | Desativado |
-| `copias_no_extra` | De quantos dias guardar cópia no segundo lugar | `3` |
+### Quando uma cópia é feita e quanto tempo fica
 
-### Quando uma cópia é feita
+- **Uma por dia:** a nova substitui a do mesmo dia. Ficam os 5 últimos dias em que houve cópia.
+- **Sessão com menos de 10 minutos ou mudança menor que 1 MB** não gera cópia, mas soma para a próxima.
+- **Depois de uma queda de luz**, guarda o mundo como está, marca a cópia como suspeita e não apaga nenhuma outra.
 
-- **Uma por dia:** a cópia nova substitui a anterior do mesmo dia, só depois de conferida. Isso vale também para a cópia manual.
-- **Dias sem jogar não contam:** com `5`, ficam os 5 últimos dias em que houve cópia.
-- **Nada se perde por ter sido pulado:** os minutos e as mudanças se somam até a próxima cópia.
-- **O 1 MB mede o que mudou por dentro dos arquivos**, porque o Minecraft pode regravar um arquivo sem mudar o tamanho dele.
-- **`fazer-backup.bat` ignora os mínimos:** copia sempre que algo mudou.
+Tudo isso pode ser mudado em **Ajustes**.
 
-**Atenção:** ao passar do limite, o programa apaga as cópias mais antigas que ele mesmo fez. Use uma pasta só para ele, separada das cópias feitas à mão.
+### Launchers
 
-**Modpacks do CurseForge (opcional):** ficam de fora, porque podem ser muito pesados. Para incluí-los, apague o `;` da linha `; %USERPROFILE%\curseforge...` e mantenha os espaços do começo. Desativar de novo não apaga as cópias já feitas, mas só dá para restaurá-las com a linha ativa.
+O Minecraft Launcher oficial já vem ligado. Se encontrar CurseForge, Prism Launcher, Modrinth App, ATLauncher, GDLauncher ou FTB App, o Estrato os lista em **Ajustes**, desligados, para você decidir. Outro launcher pode entrar por **Adicionar outra pasta de mundos**. Não funciona com o Minecraft Bedrock.
 
-**Google Drive (opcional):** instale o aplicativo Google Drive para computador. Depois, apague o `;` do início da linha `destino_extra` e confira a letra do disco e o nome da pasta.
-
-## 3. Onde ficam as cópias
+## Onde ficam as cópias
 
 ```text
 E:\Backups Minecraft
 ├── LISTA DE COPIAS.txt
 └── nome do mundo
-    ├── 2026-12-23_21-10-05.zip
-    └── 2026-12-24_19-39-45.zip
+    ├── 2026-12-23_21-10-05.zip      ano-mês-dia_hora-minuto-segundo
+    ├── 2026-12-24_19-39-45.zip
+    └── Fixadas
+        └── 2026-12-01_20-00-00.zip
 ```
 
-- **O nome é ano-mês-dia_hora-minuto-segundo.** Começando pelo ano, a ordem por nome é também a ordem das datas.
-- **`LISTA DE COPIAS.txt`** mostra tudo da mais nova para a mais antiga, no formato `24/12/2026 às 19:39:45`. O programa a atualiza sozinho.
-- **Não renomeie os arquivos `.zip`:** o programa usa o nome para saber a data.
+São arquivos `.zip` comuns: mesmo sem o Estrato, dá para abrir e copiar o mundo de dentro. Não renomeie, porque o programa usa o nome para saber a data.
 
-## 4. A cópia automática
+## Cuidados
 
-Um pequeno programa, o **monitor**, fica em segundo plano e percebe quando o jogo fecha. Sem ele, seria preciso abrir `fazer-backup.bat` toda vez. Ele inicia com o Windows e também faz uma cópia nesse momento, para o caso de ter faltado luz com o jogo aberto. Essa cópia não apaga nenhuma antiga.
+- **Guarde as cópias em outro disco.** O Estrato já sugere um, se houver, e avisa quando as duas coisas estão no mesmo.
+- **Depois de voltar no tempo**, o mundo trocado fica em `restauracao_de_saves`, ao lado da pasta `saves`, e ocupa espaço até você apagar.
+- **Versão nova:** os testes usam mundos fictícios. Mantenha uma cópia manual até confirmar com o seu jogo.
+- **Privacidade:** o programa não usa internet nem envia nada. Este repositório é **público**: nunca coloque seus saves nele.
 
-| Arquivo | Para que serve |
-|---|---|
-| `fazer-backup.bat` | Faz uma cópia agora |
-| `status-monitor.bat` | Mostra se a cópia automática está ligada e o que ela fez |
-| `ligar-monitor.bat` | Liga de novo, ou aplica mudanças do `config.ini` |
-| `desligar-monitor.bat` | Desliga; as cópias já feitas continuam guardadas |
+## Remover
 
-Mais detalhes em [docs/monitor.md](docs/monitor.md).
+Em **Ajustes > Remover do Windows**. Suas cópias e seus mundos continuam onde estão.
 
-## 5. Restaurar um mundo
+## Para quem quer mexer no código
 
-1. **Feche o Minecraft.**
-2. Dê dois cliques em `restaurar-save.bat`.
-3. Digite o número da cópia desejada. A mais nova aparece primeiro. Para desistir, aperte Enter sem digitar nada.
-4. Confira o mundo mostrado e digite `RESTAURAR`, em maiúsculas.
-5. Abra o jogo e veja se está tudo certo.
+O programa fica em [`app`](app), em C# com [Avalonia](https://avaloniaui.net/). Com o [.NET 10](https://dotnet.microsoft.com/download) instalado:
 
-- **O mundo atual não é apagado.** Ele vai para a pasta `restauracao_de_saves`, ao lado da pasta `saves`. Ela ocupa espaço até você apagá-la.
-- **Cópia marcada como SUSPEITA:** foi feita ao ligar o PC ou de um mundo que parecia danificado. Prefira outra, se houver.
+```powershell
+dotnet test app/Estrato.Testes                              # roda os testes, só com mundos fictícios
+dotnet publish app/Estrato -c Release -r win-x64 -o saida   # cria saida\Estrato.exe
+```
 
-## Se algo der errado
+Para lançar uma versão, aumente o número em `app/Directory.Build.props`. Quando a mudança chega ao `master`, o GitHub testa e publica o `.exe` sozinho.
 
-| Mensagem ou situação | O que fazer |
-|---|---|
-| **Não achei a configuração** | Falta o `config.exemplo.ini` na pasta. Baixe o programa de novo. |
-| **Minhas mudanças no `config.ini` não valem** | Confira se o nome é `config.ini`, e não `config.ini.ini` ou `config.ini.txt`. |
-| **Esperando o launcher do Minecraft fechar** | Feche o launcher. Se o PC for desligado antes, a cópia é feita ao ligar de novo. |
-| **O disco do destino não está disponível** | Conecte o HD externo ou pendrive e confira a letra dele no `config.ini`. |
-| **O mundo está aberto ou sendo gravado** | Feche o jogo, espere um pouco e tente de novo. |
-| **Falta espaço no destino** | Libere espaço ou diminua `copias_para_guardar`. |
-| **A cópia automática não aconteceu** | Abra `status-monitor.bat` e leia as últimas linhas. Com o disco desconectado, o monitor continua tentando sozinho. |
+A [ferramenta em PowerShell](docs/ferramenta-powershell.md) continua aqui e usa o mesmo formato de cópia.
 
-## Cuidados importantes
+## Inspirações e créditos
 
-- **Guarde as cópias em outro disco.** Se a cópia ficar no mesmo disco do jogo e ele falhar, você perde os dois.
-- **Teste uma restauração de vez em quando,** de preferência com um mundo sem importância.
-- **Nunca envie saves para este repositório.** Ele é **público**: qualquer pessoa pode ver e baixar o que estiver aqui, e apagar depois não garante que ninguém copiou.
+Nenhum código, imagem ou textura de outros projetos foi usado. As ideias vieram de olhar o que a comunidade já faz bem: a limpeza automática que poupa cópias especiais do [Advanced Backups](https://modrinth.com/mod/advanced-backups), a cópia ao fechar o jogo do [MineBackup](https://github.com/Leafuke/MineBackup), os nomes com data do [McBackupper](https://github.com/AntynK/McBackupper) e os mapas de chunks de editores de mundo.
 
-## Cópia manual (plano B)
+Fontes: [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) e [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/), ambas com licença livre (OFL).
 
-**Copiar:**
-
-1. Feche o Minecraft.
-2. Aperte `Windows + R`, cole `%APPDATA%\.minecraft\saves` e aperte Enter.
-3. Copie a **pasta inteira** do mundo para outro disco e ponha a data no nome, por exemplo `MeuMundo_2026-12-24`.
-
-**Restaurar:**
-
-1. Feche o Minecraft.
-2. Mova o mundo atual para fora da pasta `saves`, sem apagar.
-3. Copie o backup para dentro de `saves` e devolva o nome original, sem a data.
+Projeto independente, sem ligação com a Mojang ou a Microsoft. Minecraft é marca da Mojang.

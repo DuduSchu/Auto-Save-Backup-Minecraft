@@ -1,0 +1,48 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Botões: comuns em cinza, "copiar" em cobre novo, "voltar" em cobre oxidado -->
+  <Style Selector="Button">
+    <Setter Property="Background" Value="#3B3F4A"/>
+    <Setter Property="Foreground" Value="#F1EEE8"/>
+    <Setter Property="Padding" Value="14,8"/>
+    <Setter Property="CornerRadius" Value="3"/>
+    <Setter Property="BorderThickness" Value="0,0,0,3"/>
+    <Setter Property="BorderBrush" Value="#23252C"/>
+    <Setter Property="FontSize" Value="15"/>
+  </Style>
+  <Style Selector="Button:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#4A4F5D"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="BorderBrush" Value="#23252C"/></Style>
+  <Style Selector="Button:pressed /template/ ContentPresenter"><Setter Property="Background" Value="#33363F"/><Setter Property="Foreground" Value="#F1EEE8"/></Style>
+  <Style Selector="Button:disabled /template/ ContentPresenter"><Setter Property="Background" Value="#2C2F37"/><Setter Property="Foreground" Value="#7E7F84"/></Style>
+  <Style Selector="Button:focus-visible"><Setter Property="FocusAdorner"><FocusAdornerTemplate><Border BorderBrush="#F1EEE8" BorderThickness="2" CornerRadius="4" Margin="-3"/></FocusAdornerTemplate></Setter></Style>
+
+  <Style Selector="Button.copiar"><Setter Property="Background" Value="#E88A5A"/><Setter Property="Foreground" Value="#1B1410"/><Setter Property="BorderBrush" Value="#9E5532"/><Setter Property="FontWeight" Value="Bold"/></Style>
+  <Style Selector="Button.copiar:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#F49F72"/><Setter Property="Foreground" Value="#1B1410"/><Setter Property="BorderBrush" Value="#9E5532"/></Style>
+  <Style Selector="Button.copiar:pressed /template/ ContentPresenter"><Setter Property="Background" Value="#CF7646"/><Setter Property="Foreground" Value="#1B1410"/></Style>
+  <Style Selector="Button.voltar"><Setter Property="Background" Value="#5CB8A2"/><Setter Property="Foreground" Value="#0E1F1B"/><Setter Property="BorderBrush" Value="#357565"/><Setter Property="FontWeight" Value="Bold"/></Style>
+  <Style Selector="Button.voltar:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#74CCB7"/><Setter Property="Foreground" Value="#0E1F1B"/><Setter Property="BorderBrush" Value="#357565"/></Style>
+  <Style Selector="Button.voltar:pressed /template/ ContentPresenter"><Setter Property="Background" Value="#4A9E8A"/><Setter Property="Foreground" Value="#0E1F1B"/></Style>
+  <Style Selector="Button.copiar:disabled /template/ ContentPresenter, Button.voltar:disabled /template/ ContentPresenter"><Setter Property="Background" Value="#2C2F37"/><Setter Property="Foreground" Value="#7E7F84"/><Setter Property="BorderBrush" Value="#23252C"/></Style>
+
+  <!-- Itens da lateral e camadas: a linha inteira é clicável -->
+  <Style Selector="RadioButton.linha">
+    <Setter Property="Padding" Value="10,8"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Fundo" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Setter Property="FocusAdorner"><FocusAdornerTemplate><Border BorderBrush="#F1EEE8" BorderThickness="2" CornerRadius="4"/></FocusAdornerTemplate></Setter>
+  </Style>
+  <Style Selector="RadioButton.linha:pointerover"><Setter Property="Background" Value="#2A2D35"/></Style>
+  <Style Selector="RadioButton.linha:checked"><Setter Property="Background" Value="#363A45"/></Style>
+  <Style Selector="RadioButton.camada"><Setter Property="Padding" Value="0"/></Style>
+  <Style Selector="RadioButton.camada:pointerover"><Setter Property="Background" Value="#2B2E36"/></Style>
+
+  <Style Selector="TextBox"><Setter Property="FontSize" Value="15"/><Setter Property="CornerRadius" Value="3"/></Style>
+  <Style Selector="ToggleSwitch"><Setter Property="FontSize" Value="15"/><Setter Property="OnContent" Value="{x:Null}"/><Setter Property="OffContent" Value="{x:Null}"/></Style>
+  <Style Selector="ToolTip"><Setter Property="FontSize" Value="13"/></Style>
+</Styles>

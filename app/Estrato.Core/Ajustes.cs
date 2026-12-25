@@ -1,0 +1,104 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Estrato.Core;
+
+/// <summary>Um lugar onde ficam mundos. O caminho aceita variáveis (%APPDATA%) e * para "qualquer nome".</summary>
+public sealed class Fonte
+{
+    public string Nome { get; set; } = "";
+    public string Caminho { get; set; } = "";
+    public bool Ativa { get; set; }
+}
+
+/// <summary>As escolhas da pessoa. Ficam em %LOCALAPPDATA%\Estrato\ajustes.json.</summary>
+public sealed class Ajustes
+{
+    public bool Configurado { get; set; }
+    public List<Fonte> Fontes { get; set; } = [];
+    public string Destino { get; set; } = "";
+    public int DiasGuardados { get; set; } = 5;
+    public string DestinoExtra { get; set; } = "";      // vazio = não usa
+    public int DiasNoExtra { get; set; } = 3;
+    public double MinutosMinimos { get; set; } = 10;    // 0 desliga a regra
+    public double MudancaMinimaMB { get; set; } = 1;    // 0 desliga a regra
+    public bool EsperarLauncher { get; set; } = true;
+    public double EsperaLauncherMinutos { get; set; }   // 0 = sem limite
+    public bool CopiaAutomatica { get; set; } = true;
+    public List<string> MundosFora { get; set; } = [];  // pastas que a pessoa tirou da proteção
+
+    public Ajustes Clonar() => JsonSerializer.Deserialize<Ajustes>(JsonSerializer.Serialize(this))!;
+
+    /// <summary>Lê os ajustes. Arquivo ilegível é guardado à parte, nunca sobrescrito em silêncio.</summary>
+    public static Ajustes Ler(string arquivo)
+    {
+        if (!File.Exists(arquivo)) return new Ajustes();
+        try { return JsonSerializer.Deserialize<Ajustes>(File.ReadAllText(arquivo), Arquivos.Json) ?? new Ajustes(); }
+        catch (JsonException)
+        {
+            File.Move(arquivo, $"{arquivo}.ilegivel", overwrite: true);
+            return new Ajustes();
+        }
+    }
+
+    public void Gravar(string arquivo) => Arquivos.GravarSeguro(arquivo, JsonSerializer.Serialize(this, Arquivos.Json));
+
+    /// <summary>Para antes de copiar se alguma pasta estiver errada.</summary>
+    public void Validar()
+    {
+        if (!CaminhoCompleto(Destino)) throw new Falha("Escolha a pasta das cópias em Ajustes.", TipoDeFalha.Configuracao);
+        if (DestinoExtra != "" && !CaminhoCompleto(DestinoExtra))
+            throw new Falha("A segunda pasta de cópias precisa do caminho completo, com a letra do disco.", TipoDeFalha.Configuracao);
+        if (DiasGuardados < 1 || DiasNoExtra < 1) throw new Falha("Guarde cópias de pelo menos 1 dia.", TipoDeFalha.Configuracao);
+        var destinos = new List<string> { Arquivos.CaminhoReal(Destino) };
+        if (DestinoExtra != "") destinos.Add(Arquivos.CaminhoReal(DestinoExtra));
+        if (destinos.Count == 2 && Arquivos.MesmoCaminho(destinos[0], destinos[1]))
+            throw new Falha("A segunda pasta de cópias é igual à primeira. Escolha outro lugar.", TipoDeFalha.Configuracao);
+        foreach (var saves in Fontes.Where(f => f.Ativa).SelectMany(f => Arquivos.Expandir(f.Caminho)))
+            foreach (var destino in destinos)
+                if (Arquivos.Dentro(destino, Arquivos.CaminhoReal(saves)))
+                    throw new Falha($"A pasta das cópias não pode ficar dentro da pasta dos mundos: {destino}", TipoDeFalha.Configuracao);
+    }
+
+    // "D:pasta" e "\pasta" dependem de onde o programa foi aberto: exige o caminho completo
+    static bool CaminhoCompleto(string caminho) => Regex.IsMatch(caminho, @"^([A-Za-z]:[\\/]|\\\\|/)");
+
+    /// <summary>Aproveita o config.ini da ferramenta em PowerShell, para continuar as mesmas cópias.</summary>
+    public static Ajustes DoConfigIni(string arquivo)
+    {
+        var valores = new Dictionary<string, string>();
+        string secao = "", chave = "";
+        foreach (var linha in File.ReadAllLines(arquivo, Encoding.UTF8))
+        {
+            var limpa = linha.Trim();
+            if (limpa == "" || limpa[0] is ';' or '#') continue;
+            if (limpa[0] == '[') { secao = limpa.Trim('[', ']').Trim().ToLowerInvariant(); chave = ""; }
+            else if (char.IsWhiteSpace(linha[0]) && chave != "") valores[chave] += "\n" + limpa;
+            else if (limpa.IndexOf('=') is var i and > 0)
+            {
+                chave = $"{secao}.{limpa[..i].Trim().ToLowerInvariant()}";
+                valores[chave] = limpa[(i + 1)..].Trim();
+            }
+        }
+        string Texto(string nome) => valores.GetValueOrDefault("backup." + nome, "").Trim();
+        double Numero(string nome, double padrao) =>
+            double.TryParse(Texto(nome).Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var n) ? n : padrao;
+
+        var espera = Numero("espera_launcher_minutos", 0);
+        var ajustes = new Ajustes
+        {
+            Destino = Environment.ExpandEnvironmentVariables(Texto("destino")),
+            DestinoExtra = Environment.ExpandEnvironmentVariables(Texto("destino_extra")),
+            DiasGuardados = Math.Max(1, (int)Numero("copias_para_guardar", 5)),
+            DiasNoExtra = Math.Max(1, (int)Numero("copias_no_extra", 3)),
+            MinutosMinimos = Numero("minutos_minimos", 10),
+            MudancaMinimaMB = Numero("mudanca_minima_mb", 1),
+            EsperaLauncherMinutos = espera,
+        };
+        foreach (var pasta in Texto("pastas_dos_saves").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            ajustes.Fontes.Add(new Fonte { Nome = Launchers.NomeDe(pasta), Caminho = pasta, Ativa = true });
+        return ajustes;
+    }
+}
