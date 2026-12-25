@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Estrato.Core;
 using static Estrato.Tema;
 
@@ -18,12 +19,17 @@ public sealed class CampoDeNumero : UserControl
     readonly TextBox _texto = new() { Width = 64, TextAlignment = TextAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, MaxLength = 6 };
     readonly double _minimo, _maximo;
     readonly Func<double, Task> _mudou;
+    readonly bool _esperar;
+    IDisposable? _agendado;
+    double _entregue;
 
     public double Valor { get; private set; }
 
-    public CampoDeNumero(string antes, string depois, double valor, double minimo, double maximo, Func<double, Task> mudou)
+    /// <param name="esperar">Só entrega o valor depois de uma pausa nos cliques, para quem faz uma pergunta ao mudar.</param>
+    public CampoDeNumero(string antes, string depois, double valor, double minimo, double maximo, Func<double, Task> mudou, bool esperar = false)
     {
-        (_minimo, _maximo, _mudou, Valor) = (minimo, maximo, mudou, valor);
+        (_minimo, _maximo, _mudou, _esperar) = (minimo, maximo, mudou, esperar);
+        Valor = _entregue = valor;
         _texto.Descrito($"{antes} ({depois})");
         _texto.LostFocus += async (_, _) => await Ler();
         _texto.KeyDown += async (_, e) =>
@@ -61,7 +67,17 @@ public sealed class CampoDeNumero : UserControl
         var mudou = novo != Valor;
         Valor = novo;
         Mostrar();
-        if (mudou) await _mudou(novo);
+        if (!mudou) return;
+        _agendado?.Dispose();
+        if (_esperar) _agendado = DispatcherTimer.RunOnce(async () => await Entregar(), TimeSpan.FromMilliseconds(700));
+        else await Entregar();
+    }
+
+    async Task Entregar()
+    {
+        if (Valor == _entregue) return;   // foi e voltou ao mesmo número
+        _entregue = Valor;
+        await _mudou(Valor);
     }
 }
 

@@ -38,6 +38,35 @@ public sealed class TelaDeAjustes : UserControl
         return deu;
     }
 
+    /// <summary>Como Mudar, mas antes mostra as cópias que passariam a sair e pede a confirmação.</summary>
+    async Task MudarLimite(Action<Ajustes> mudar, bool refazer = false)
+    {
+        var (antes, depois) = (_central.Ajustes, _central.Ajustes.Clonar());
+        mudar(depois);
+        List<Saida> saidas = [];
+        var deu = await _janela.Tentar("Esta mudança não foi feita", async () => saidas = await Task.Run(() => Limpeza.Prever(antes, depois, DateTime.Now)), mesmoOcupado: true);
+        if (deu && saidas.Count > 0)
+        {
+            const int Mostrar = 6;
+            var lista = string.Join("\n", saidas.Take(Mostrar).Select(s => $"•  {s.Mundo}, {Quando(s.Copia.Data).ToLower(Aplicativo.Brasil)}{(s.NaNuvem ? " (na nuvem)" : "")}"));
+            if (saidas.Count > Mostrar) lista += $"\n•  e mais {saidas.Count - Mostrar}";
+            deu = await _janela.Perguntar(saidas.Count == 1 ? "1 cópia vai ser apagada" : $"{saidas.Count} cópias vão ser apagadas",
+                $"{lista}\n\nO que passa do novo limite sai na próxima limpeza, sem ir para a Lixeira. Para manter uma cópia, cancele e use o botão Fixar na tela do mundo.", "Mudar o limite", "perigo");
+        }
+        if (deu) await Mudar(mudar, refazer); else Montar();   // cancelou: volta a mostrar o que valia
+    }
+
+    // Se a tela foi refeita antes de o número ser entregue, mostra o valor novo na tela atual
+    CampoDeNumero Dias(string antes, string depois, int valor, int maximo, Action<Ajustes, int> mudar)
+    {
+        CampoDeNumero? campo = null;
+        return campo = new CampoDeNumero(antes, depois, valor, 1, maximo, async v =>
+        {
+            await MudarLimite(x => mudar(x, (int)v));
+            if (campo!.Parent?.Parent is not StackPanel tela || _rolagem.Content != tela) Montar();
+        }, esperar: true);
+    }
+
     // Monta tudo à parte e troca de uma vez: se for chamada de novo no meio, nada aparece repetido
     void Montar()
     {
@@ -72,8 +101,12 @@ public sealed class TelaDeAjustes : UserControl
             ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12,
             Children = { Coluna(0, T("Pasta das cópias", 15), Caminho(a.Destino)), Botao("Trocar", TrocarDestino).Em(1) },
         },
-        new CampoDeNumero("Guardar os últimos", "dias com cópia", a.DiasGuardados, 1, 365, v => Mudar(x => x.DiasGuardados = (int)v)),
-        T("Fica uma cópia por dia, a mais nova. As fixadas não entram na conta.", 14, Apagado));
+        Dias("Guardar os últimos", "dias com cópia", a.DiasGuardados, 365, (x, v) => x.DiasGuardados = v),
+        T("Fica uma cópia por dia, a mais nova. Ao passar do número, a mais antiga é apagada.", 14, Apagado),
+        Chave("Apagar também pelo tempo", a.DiasDeIdade > 0, v => MudarLimite(x => x.DiasDeIdade = v ? 30 : 0, refazer: true)),
+        a.DiasDeIdade == 0 ? null : Dias("Apagar as cópias com mais de", "dias", a.DiasDeIdade, 3650, (x, v) => x.DiasDeIdade = v),
+        a.DiasDeIdade == 0 ? null : T("Vale para todos os mundos, também na nuvem. A última cópia boa de cada um fica sempre.", 14, Apagado),
+        T("As cópias fixadas nunca saem sozinhas da pasta das cópias.", 14, Apagado));
 
     async Task TrocarDestino()
     {
@@ -85,7 +118,8 @@ public sealed class TelaDeAjustes : UserControl
 
     Control BackupEmNuvem(Ajustes a)
     {
-        var dias = new CampoDeNumero("Na nuvem, guardar os últimos", "dias com cópia", a.DiasNoExtra, 1, 365, v => Mudar(x => x.DiasNoExtra = (int)v)) { IsVisible = a.DestinoExtra != "" };
+        var dias = Dias("Na nuvem, guardar os últimos", "dias com cópia", a.DiasNoExtra, 365, (x, v) => x.DiasNoExtra = v);
+        dias.IsVisible = a.DestinoExtra != "";
         return Parte("Backup em nuvem", "Uma segunda cópia, fora do computador.",
             new EscolhaDaNuvem(_janela, a.DestinoExtra, async pasta =>
             {
@@ -109,6 +143,7 @@ public sealed class TelaDeAjustes : UserControl
             foreach (var f in grupo)
             {
                 var achou = Arquivos.Expandir(f.Caminho).Count > 0;
+                if (!achou && grupo.Any(g => Arquivos.Expandir(g.Caminho).Count > 0)) continue;   // o launcher usa outra das pastas conhecidas
                 parte.Children.Add(Caminho(Environment.ExpandEnvironmentVariables(f.Caminho) + (achou ? "" : " (pasta não encontrada)")).Margem(54, -6, 0, 0));
             }
             if (ligado) foreach (var m in MundosDe([.. grupo])) parte.Children.Add(ChaveDoMundo(a, m).Margem(54, 0, 0, 0));

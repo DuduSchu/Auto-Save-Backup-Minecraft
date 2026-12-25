@@ -32,11 +32,14 @@ Pronto. Depois disso, pode apagar o arquivo baixado: o programa se instala na su
 | **Traz de volta mundo apagado** | Mundos que saíram do jogo continuam na lista, com as cópias. |
 | **Mostra o que mudou** | Um mapa do terreno explorado destaca os chunks que mudaram desde a cópia. |
 | **Fixa e anota** | Uma cópia fixada nunca sai na limpeza. A nota ajuda a lembrar: "antes de mexer na redstone". |
+| **Exclui a pedido** | O botão **Excluir** manda uma cópia para a Lixeira do Windows, depois de confirmar. |
 | **Backup em nuvem** | Leva a cópia mais nova também para a pasta do Google Drive, OneDrive, Dropbox ou iCloud Drive, ou para outra que você escolher (opcional). |
 
 ### Quando uma cópia é feita e quanto tempo fica
 
-- **Uma por dia:** a nova substitui a do mesmo dia. Ficam os 5 últimos dias em que houve cópia.
+- **Uma por dia:** a nova substitui a do mesmo dia. Ficam os 5 últimos dias em que houve cópia; ao passar disso, a mais antiga é apagada.
+- **Limite de tempo (opcional):** apaga também as cópias com mais de 30 dias, ou outro número. A última cópia boa de cada mundo fica sempre. Vem desligado, e só começa a apagar um dia depois de ligado.
+- **Aviso antes de diminuir:** se um limite menor for apagar cópias, o Estrato mostra quais são e pede a confirmação.
 - **Sessão com menos de 10 minutos ou mudança menor que 1 MB** não gera cópia, mas soma para a próxima.
 - **Depois de uma queda de luz**, guarda o mundo como está, marca a cópia como suspeita e não apaga nenhuma outra.
 
@@ -62,6 +65,7 @@ Cada mundo tem uma pasta com o nome dele, e cada cópia é um arquivo `.zip` ali
 
 ## Cuidados
 
+- **A limpeza automática não usa a Lixeira.** Para garantir uma cópia, clique em **Fixar**. Na nuvem, a fixação não vale: lá, a cópia segue os limites.
 - **Guarde as cópias em outro disco.** O Estrato já sugere um, se houver, e avisa quando as duas coisas estão no mesmo.
 - **Depois de voltar no tempo**, o mundo trocado fica em `restauracao_de_saves`, ao lado da pasta `saves`, e ocupa espaço até você apagar.
 - **Versão nova:** os testes usam mundos fictícios. Mantenha uma cópia manual até confirmar com o seu jogo.

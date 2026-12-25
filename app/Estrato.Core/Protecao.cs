@@ -16,6 +16,7 @@ public sealed record Resultado(Mundo Mundo, Situacao Situacao, string Texto)
     public string? Arquivo { get; init; }
     public string Aviso { get; init; } = "";       // algo que a pessoa precisa saber mesmo com a cópia feita
     public bool EmUso { get; init; }
+    public List<Copia> Sairam { get; init; } = [];  // cópias antigas que passaram do limite de dias
     public string FalhaExtra { get; init; } = "";  // a cópia principal está boa, a da nuvem não
 }
 
@@ -57,9 +58,7 @@ public sealed class Protecao(Ajustes ajustes)
                 catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { r = r with { FalhaExtra = e.Message }; }
             resultados.Add(r);
         }
-        foreach (var d in new[] { destino, ajustes.DestinoExtra }.Where(d => d != "" && Directory.Exists(d)))
-            try { GravarLista(d); }   // a lista é só uma ajuda: se falhar, as cópias continuam valendo
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        ListaDeCopias.Atualizar(ajustes);
         return resultados;
     }
 
@@ -123,13 +122,14 @@ public sealed class Protecao(Ajustes ajustes)
         }
         catch
         {
-            Apagar(parcial);   // se sobrar, sai na próxima cópia
+            Arquivos.Apagar(parcial);   // se sobrar, sai na próxima cópia
             throw;
         }
 
         // Daqui em diante a cópia já está pronta: um tropeço na arrumação não pode dizer que ela falhou
         string aviso;
         var podeLimpar = !manifesto.suspeita;
+        var sairam = new List<Copia>();
         try { aviso = ProtegerUltimaBoa(deposito, copias, manifesto, levelBom, novosDanos); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -137,10 +137,11 @@ public sealed class Protecao(Ajustes ajustes)
         }
         if (podeLimpar)
         {
-            Apagar(Path.Combine(deposito.Pasta, "espera.json"));   // recomeça a contagem
-            foreach (var velha in Limpeza.Escolher(deposito.Copias(), Path.GetFileName(final), ajustes.DiasGuardados)) Apagar(velha.Arquivo);
+            Arquivos.Apagar(Path.Combine(deposito.Pasta, "espera.json"));   // recomeça a contagem
+            foreach (var velha in Limpeza.Escolher(deposito.Copias(), Path.GetFileName(final), ajustes.DiasGuardados))
+                if (Arquivos.Apagar(velha.Arquivo) && velha.Data.Date != agora.Date) sairam.Add(velha);   // a do mesmo dia foi só substituída
         }
-        return new(mundo, Situacao.Copiou, $"Cópia conferida, {Arquivos.Tamanho(new FileInfo(final).Length)}.") { Arquivo = final, Aviso = aviso };
+        return new(mundo, Situacao.Copiou, $"Cópia conferida, {Arquivos.Tamanho(new FileInfo(final).Length)}.") { Arquivo = final, Aviso = aviso, Sairam = sairam };
     }
 
     // Quando o mundo muda de versão ou aparece dano, a última cópia boa é fixada: a limpeza nunca a alcança
@@ -166,15 +167,9 @@ public sealed class Protecao(Ajustes ajustes)
             : $"{aviso} Fixei a última cópia boa, de {boa.Data:dd/MM 'às' HH:mm}, para você poder voltar a ela.";
     }
 
-    // Um arquivo em uso (aberto no Explorador, por exemplo) fica para a próxima limpeza
-    static void Apagar(string arquivo)
-    {
-        try { File.Delete(arquivo); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-    }
-
     static void LimparProvisorios(string pasta)
     {
-        foreach (var resto in Directory.GetFiles(pasta, "*.zip.parcial")) Apagar(resto);
+        foreach (var resto in Directory.GetFiles(pasta, "*.zip.parcial")) Arquivos.Apagar(resto);
     }
 
     static string ResumoDe(Copia copia)
@@ -388,6 +383,8 @@ public sealed class Protecao(Ajustes ajustes)
         LimparProvisorios(deposito.Pasta);
         // Pergunta só pelo nome: abrir os arquivos faria a nuvem baixá-los de volta
         if (new[] { "", FormatoDaCopia.PastaDasFixadas }.Any(p => File.Exists(Path.Combine(deposito.Pasta, p, ultima.Nome)))) return;
+        // A nuvem já tem uma mais nova (a pessoa excluiu a daqui): não envia uma antiga
+        if (Directory.GetFiles(deposito.Pasta, "*.zip").Any(a => FormatoDaCopia.DataDe(a) > ultima.Data)) return;
         ExigirEspaco(deposito.Pasta, ultima.Tamanho);
         progresso?.Report(new(mundo.Nome, "Copiando para a pasta da nuvem", 0, 0));
         var final = Path.Combine(deposito.Pasta, ultima.Nome);
@@ -400,31 +397,11 @@ public sealed class Protecao(Ajustes ajustes)
         }
         catch
         {
-            Apagar(parcial);
+            Arquivos.Apagar(parcial);
             throw;
         }
         if (ultima.Boa)
-            foreach (var velha in Limpeza.Escolher(deposito.Copias(), ultima.Nome, ajustes.DiasNoExtra)) Apagar(velha.Arquivo);
-    }
-
-    // Lista em texto, para quem abrir a pasta sem o programa
-    static void GravarLista(string destino)
-    {
-        var texto = new StringBuilder("CÓPIAS DO MINECRAFT, da mais nova para a mais antiga\r\n")
-            .Append("Cada cópia é um arquivo .zip, dentro da pasta com o nome do mundo.\r\n")
-            .Append("Lista feita pelo programa a cada cópia. Para voltar a uma delas, abra o Estrato.\r\n");
-        foreach (var d in Deposito.Listar(destino))
-        {
-            texto.Append($"\r\nMundo: {Path.GetFileName(d.Pasta)}\r\n");
-            foreach (var c in d.Copias())
-                texto.Append($"  {c.Data:dd/MM/yyyy 'às' HH:mm:ss}   {c.Tamanho / 1048576.0,9:N1} MB   {(c.Fixada ? FormatoDaCopia.PastaDasFixadas + "\\" : "")}{c.Nome}")
-                    .Append(c.Problema != "" ? "   [COM PROBLEMA: não pôde ser lida]" : c.Manifesto.suspeita ? "   [SUSPEITA: prefira outra]" : "")
-                    .Append(c.Nota != "" ? $"   ({c.Nota})" : "").Append("\r\n");
-        }
-        var arquivo = Path.Combine(destino, "LISTA DE COPIAS.txt");
-        // Só regrava se mudou, para não reenviar à nuvem sem necessidade
-        if (File.Exists(arquivo) && File.ReadAllText(arquivo) == texto.ToString()) return;
-        Arquivos.GravarSeguro(arquivo, texto.ToString(), comBom: true);
+            foreach (var velha in Limpeza.Escolher(deposito.Copias(), ultima.Nome, ajustes.DiasNoExtra)) Arquivos.Apagar(velha.Arquivo);
     }
 }
 

@@ -260,6 +260,74 @@ public sealed class TestesDaJanela : IDisposable
     }, CancellationToken.None);
 
     [Fact]
+    public Task Diminuir_o_limite_avisa_e_excluir_confirma() => Sessao.Dispatch<bool>(async () =>
+    {
+        var mundo = f.Mundo();
+        foreach (var dias in new[] { 40, 3, 2, 1 })
+        {
+            Fabrica.Jogar(mundo, dias);
+            f.Copiar();
+            Fabrica.Envelhecer(f.Copias().First(c => c.Data.Date == DateTime.Today), DateTime.Today.AddDays(-dias).AddHours(12));
+        }
+        var (janela, central) = await AbrirAjustes();
+        TelaDeAjustes Tela() => janela.GetVisualDescendants().OfType<TelaDeAjustes>().Single();
+        CampoDeNumero Campo() => Tela().GetVisualDescendants().OfType<CampoDeNumero>().ElementAt(2);
+        bool Pergunta(string t) => Textos(janela).Contains(t);
+
+        // 5 para 2 em três cliques: uma pergunta só, e cancelar volta ao 5
+        for (var i = 0; i < 3; i++) await Apertar(janela, Botao(Campo(), "−"));
+        await Esperar(janela, () => Pergunta("2 cópias vão ser apagadas"));
+        Assert.Equal(5, central.Ajustes.DiasGuardados);
+        Fotografar(janela, "limite");
+        Clicar(Botao(janela, "Cancelar"));
+        await Task.Delay(100);
+        Assert.Equal((5, 5.0), (central.Ajustes.DiasGuardados, Campo().Valor));
+
+        // Aceitar grava, mas não apaga na hora
+        for (var i = 0; i < 2; i++) await Apertar(janela, Botao(Campo(), "−"));
+        await Esperar(janela, () => Pergunta("1 cópia vai ser apagada"));
+        Clicar(Botao(janela, "Mudar o limite"));
+        await Esperar(janela, () => central.Ajustes.DiasGuardados == 3);
+        Assert.Equal(4, f.Copias().Count);
+        // Aumentar não pergunta nada
+        await Apertar(janela, Botao(Campo(), "+"));
+        await Esperar(janela, () => central.Ajustes.DiasGuardados == 4);
+
+        // Limite por tempo: também avisa e mostra o campo dos dias
+        ToggleSwitch Tempo() => Tela().GetVisualDescendants().OfType<ToggleSwitch>().First(c => Avalonia.Automation.AutomationProperties.GetName(c) == "Apagar também pelo tempo");
+        Tempo().IsChecked = true;
+        await Esperar(janela, () => Pergunta("1 cópia vai ser apagada"));
+        Clicar(Botao(janela, "Cancelar"));
+        await Task.Delay(100);
+        Assert.False(Tempo().IsChecked);
+        Tempo().IsChecked = true;
+        await Esperar(janela, () => Pergunta("1 cópia vai ser apagada"));
+        Clicar(Botao(janela, "Mudar o limite"));
+        await Esperar(janela, () => central.Ajustes.DiasDeIdade == 30 && Textos(Tela()).Contains("Apagar as cópias com mais de"));
+        Fotografar(janela, "tempo");
+
+        // Excluir: cancelar mantém, confirmar tira só aquela
+        janela.Ir("mundo");
+        await Esperar(janela, () => janela.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Excluir"));
+        var alvo = f.Copias()[0].Nome;
+        Clicar(Botao(janela, "Excluir"));
+        await Esperar(janela, () => Pergunta("Excluir esta cópia?"));
+        Fotografar(janela, "excluir");
+        janela.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None); janela.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);   // Enter cai em Cancelar
+        await Task.Delay(100);
+        Assert.Equal(4, f.Copias().Count);
+        Assert.False(Pergunta("Excluir esta cópia?"));
+        Clicar(Botao(janela, "Excluir"));
+        await Esperar(janela, () => Pergunta("Excluir esta cópia?"));
+        Clicar(janela.GetVisualDescendants().OfType<Button>().Last(b => b.Content as string == "Excluir"));
+        await Esperar(janela, () => !central.Ocupado && f.Copias().Count == 3);
+        Assert.DoesNotContain(f.Copias(), c => c.Nome == alvo);
+        Assert.DoesNotContain(alvo, File.ReadAllText(Path.Combine(f.Destino, "LISTA DE COPIAS.txt")));
+        janela.Close();
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
     public Task Primeira_abertura_e_aviso() => Sessao.Dispatch<bool>(async () =>
     {
         var janela = new JanelaPrincipal(new Central(Path.Combine(f.Raiz, "vazio")) { Sonda = new SemJogo() });

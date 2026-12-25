@@ -1,0 +1,34 @@
+using System.Text;
+
+namespace Estrato.Core;
+
+/// <summary>O arquivo "LISTA DE COPIAS.txt", para quem abrir a pasta sem o programa.</summary>
+public static class ListaDeCopias
+{
+    /// <summary>Refaz a lista na pasta das cópias e na da nuvem. É só uma ajuda: se falhar, as cópias continuam valendo.</summary>
+    public static void Atualizar(Ajustes ajustes)
+    {
+        foreach (var destino in new[] { ajustes.Destino, ajustes.DestinoExtra }.Where(d => d != "" && Directory.Exists(d)))
+            try { Gravar(destino); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    static void Gravar(string destino)
+    {
+        var texto = new StringBuilder("CÓPIAS DO MINECRAFT, da mais nova para a mais antiga\r\n")
+            .Append("Cada cópia é um arquivo .zip, dentro da pasta com o nome do mundo.\r\n")
+            .Append("Lista feita pelo programa a cada cópia. Para voltar a uma delas, abra o Estrato.\r\n");
+        foreach (var d in Deposito.Listar(destino))
+        {
+            texto.Append($"\r\nMundo: {Path.GetFileName(d.Pasta)}\r\n");
+            foreach (var c in d.Copias())
+                texto.Append($"  {c.Data:dd/MM/yyyy 'às' HH:mm:ss}   {c.Tamanho / 1048576.0,9:N1} MB   {(c.Fixada ? FormatoDaCopia.PastaDasFixadas + "\\" : "")}{c.Nome}")
+                    .Append(c.Problema != "" ? "   [COM PROBLEMA: não pôde ser lida]" : c.Manifesto.suspeita ? "   [SUSPEITA: prefira outra]" : "")
+                    .Append(c.Nota != "" ? $"   ({c.Nota})" : "").Append("\r\n");
+        }
+        var arquivo = Path.Combine(destino, "LISTA DE COPIAS.txt");
+        // Só regrava se mudou, para não reenviar à nuvem sem necessidade
+        if (File.Exists(arquivo) && File.ReadAllText(arquivo) == texto.ToString()) return;
+        Arquivos.GravarSeguro(arquivo, texto.ToString(), comBom: true);
+    }
+}

@@ -174,7 +174,7 @@ public sealed class TelaDoMundo : UserControl
         _detalhe.Content = Coluna(14,
             Coluna(4, T(Quando(c.Data), 24, forte: true), T(fatos, 15, Apagado),
                 T($"Arquivo .zip: {c.Arquivo}", 13, Apagado), alerta == "" ? null : T(alerta, 15, c.Problema != "" ? Perigo : Ouro)),
-            Quebra(voltar, novo, fixar, conferir, Botao("Mostrar na pasta", () => Aplicativo.MostrarNaPasta(c.Arquivo))),
+            Quebra(voltar, novo, fixar, conferir, Botao("Mostrar na pasta", () => Aplicativo.MostrarNaPasta(c.Arquivo)), Botao("Excluir", () => Excluir(c))),
             nota,
             Guardado());
     }
@@ -211,6 +211,19 @@ public sealed class TelaDoMundo : UserControl
             var guardado = await _central.Restaurar(c, _item.Nome);
             await _janela.Avisar("Pronto, pode jogar", guardado is null ? "O mundo está de volta na pasta do jogo." : "O mundo foi trocado pela cópia. O que estava lá ficou guardado, e o botão Desfazer o traz de volta.");
         });
+    }
+
+    async Task Excluir(Copia c)
+    {
+        await _anotando;
+        var texto = $"A cópia de {Quando(c.Data).ToLower(Aplicativo.Brasil).Replace(",", " às")} vai para a Lixeira do Windows e só libera espaço quando você esvaziar a Lixeira. O mundo do jogo não muda.";
+        if (c.Fixada) texto += "\n\nEsta cópia está fixada.";
+        if (c.Boa && !_item.Copias.Any(x => x.Boa && x.Nome != c.Nome))
+            texto += "\n\nAtenção: esta é a única cópia boa deste mundo." + (Existe ? "" : " Como ele não está mais no jogo, sem ela não há como trazê-lo de volta.");
+        else if (_item.NoJogo && c.Nome == _item.Copias[0].Nome) texto += "\n\nEla é a mais nova. O Estrato fará outra na próxima vez que copiar este mundo.";
+        if (_central.Ajustes.DestinoExtra != "") texto += "\n\nSe houver uma igual na nuvem, ela continua lá.";
+        if (await _janela.Perguntar("Excluir esta cópia?", texto, "Excluir", "perigo"))
+            await _janela.Tentar("A cópia não foi excluída", () => _central.Excluir(_item, c));
     }
 
     async Task ComoNovo(Copia c) => await _janela.Tentar("O mundo novo não foi criado", async () =>
