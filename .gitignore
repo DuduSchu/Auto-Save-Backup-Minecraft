@@ -7,3 +7,7 @@ config.ini
 *.mca
 level.dat*
 saves/
+
+# Gerado ao compilar o Estrato
+bin/
+obj/

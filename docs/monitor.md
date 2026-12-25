@@ -4,7 +4,7 @@ O monitor fica aberto em segundo plano, sem janela, e chama o `backup.ps1` em do
 
 | Quando | O que acontece |
 |---|---|
-| **O jogo e o launcher fecham** | Espera os arquivos do save ficarem 10 segundos sem gravação e faz a cópia, se a sessão passar dos [mínimos](../README.md#quando-uma-cópia-é-feita). |
+| **O jogo e o launcher fecham** | Espera os arquivos do save ficarem 10 segundos sem gravação e faz a cópia, se a sessão passar dos [mínimos](ferramenta-powershell.md#quando-uma-cópia-é-feita). |
 | **Você entra no Windows** | Faz uma cópia que **não apaga nenhuma cópia antiga**, porque o save pode ter sido danificado por uma queda de luz. |
 
 Ele só lê a pasta do jogo: nunca altera nem apaga saves ou cópias.

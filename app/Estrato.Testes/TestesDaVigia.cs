@@ -1,0 +1,149 @@
+using Estrato.Core;
+using Xunit;
+
+namespace Estrato.Testes;
+
+public sealed class TestesDaVigia : IDisposable
+{
+    readonly Fabrica f = new();
+    readonly Relogio relogio = new();
+    readonly Sonda sonda = new();
+    readonly List<(Motivo Motivo, double Minutos, string Sessao)> pedidos = [];
+    Func<List<Resultado>> resposta = () => [];
+    string retrato = "a";
+    public void Dispose() => f.Dispose();
+
+    sealed class Sonda : ISonda
+    {
+        public bool Jogo, Launcher;
+        public bool JogoAberto() => Jogo;
+        public bool LauncherAberto(Ajustes ajustes) => Launcher;
+    }
+
+    sealed class Relogio : TimeProvider
+    {
+        DateTimeOffset _agora = new(2026, 12, 25, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => _agora;
+        public override long GetTimestamp() => _agora.Ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public void Andar(double segundos) => _agora = _agora.AddSeconds(segundos);
+    }
+
+    Vigia Nova() => new(sonda, () => f.Ajustes, (m, min, s) => { pedidos.Add((m, min, s)); return resposta(); }, f.Raiz, relogio, _ => retrato);
+
+    void Passar(Vigia v, double segundos)
+    {
+        for (var s = 0.0; s < segundos; s += 5) { relogio.Andar(5); v.Passo(); }
+    }
+
+    [Fact]
+    public void Copia_so_depois_que_jogo_e_launcher_fecham()
+    {
+        var v = Nova();
+        Passar(v, 30);                       // confere uma vez ao ligar
+        Assert.Equal((Motivo.Fechamento, -1.0, ""), Assert.Single(pedidos));
+        pedidos.Clear();
+
+        (sonda.Jogo, sonda.Launcher) = (true, true);
+        Passar(v, 40 * 60);
+        Assert.Equal(Estado.Jogando, v.Estado);
+        sonda.Jogo = false;
+        Passar(v, 600);
+        Assert.Equal(Estado.EsperandoLauncher, v.Estado);
+        Assert.Empty(pedidos);
+        sonda.Launcher = false;
+        Passar(v, 30);
+        var p = Assert.Single(pedidos);
+        Assert.Equal(Motivo.Fechamento, p.Motivo);
+        Assert.InRange(p.Minutos, 39, 41);   // o tempo só com o launcher não conta
+        Assert.Equal(Estado.Vigiando, v.Estado);
+        Assert.False(File.Exists(Path.Combine(f.Raiz, "sessao.json")));
+        Passar(v, 300);
+        Assert.Single(pedidos);
+    }
+
+    [Fact]
+    public void Nao_espera_o_launcher_se_a_pessoa_pedir()
+    {
+        var v = Nova();
+        Passar(v, 30); pedidos.Clear();
+        (sonda.Jogo, sonda.Launcher) = (true, true); Passar(v, 60);
+        sonda.Jogo = false; Passar(v, 60);
+        v.IgnorarLauncher = true; Passar(v, 30);
+        Assert.Single(pedidos);
+    }
+
+    [Fact]
+    public void Espera_os_arquivos_pararem()
+    {
+        var v = Nova();
+        for (var i = 0; i < 20; i++) { retrato = i.ToString(); Passar(v, 5); }
+        Assert.Empty(pedidos);
+        Passar(v, 20);
+        Assert.Single(pedidos);
+    }
+
+    [Fact]
+    public void Queda_de_luz_com_o_jogo_aberto_vira_copia_de_inicializacao()
+    {
+        var v = Nova();
+        sonda.Jogo = true; Passar(v, 60);
+        sonda.Jogo = false;                  // o PC desligou: outra vigia começa do zero
+        pedidos.Clear();
+        Passar(Nova(), 30);
+        Assert.Equal(Motivo.Inicializacao, Assert.Single(pedidos).Motivo);
+    }
+
+    [Fact]
+    public void Desligar_o_pc_antes_da_copia_e_uma_copia_normal()
+    {
+        var v = Nova();
+        Passar(v, 30);
+        (sonda.Jogo, sonda.Launcher) = (true, true); Passar(v, 1200);
+        sonda.Jogo = false; Passar(v, 10);
+        sonda.Launcher = false;
+        pedidos.Clear();
+        Passar(Nova(), 30);
+        var p = Assert.Single(pedidos);
+        Assert.Equal(Motivo.Fechamento, p.Motivo);
+        Assert.InRange(p.Minutos, 19, 21);
+    }
+
+    [Fact]
+    public void Disco_desconectado_tenta_ate_conseguir()
+    {
+        resposta = () => throw new Falha("O disco não está disponível.", TipoDeFalha.Configuracao);
+        var v = Nova();
+        Passar(v, 3 * 60 + 60);
+        Assert.Equal(3, pedidos.Count);
+        Assert.Equal(Estado.TentandoDeNovo, v.Estado);
+        Passar(v, 20 * 60);
+        Assert.Equal(3, pedidos.Count);      // agora espera 30 minutos
+        resposta = () => [];
+        Passar(v, 15 * 60);
+        Assert.Equal(4, pedidos.Count);
+        Assert.Equal(Estado.Vigiando, v.Estado);
+    }
+
+    [Fact]
+    public void Erro_inesperado_nao_derruba_a_vigia()
+    {
+        resposta = () => throw new InvalidOperationException("surpresa");
+        var v = Nova();
+        Passar(v, 60);
+        resposta = () => [];
+        Passar(v, 180);
+        Assert.Equal(Estado.Vigiando, v.Estado);
+    }
+
+    [Fact]
+    public void Diario_ignora_linha_cortada()
+    {
+        var arquivo = Path.Combine(f.Raiz, "diario.log");
+        var d = new Diario(arquivo);
+        d.Anotar(Diario.Tipo.Copia, "um");
+        File.AppendAllText(arquivo, "{\"Quan\n");
+        d.Anotar(Diario.Tipo.Info, "dois");
+        Assert.Equal(["dois", "um"], d.Ler().Select(l => l.Texto));
+    }
+}

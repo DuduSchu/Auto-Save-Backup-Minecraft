@@ -1,0 +1,229 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Estrato.Core;
+using static Estrato.Tema;
+
+namespace Estrato;
+
+public sealed class JanelaPrincipal : Window
+{
+    readonly Central _central;
+    readonly StackPanel _mundos = new() { Spacing = 2 };
+    readonly ContentControl _tela = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    readonly Panel _sobre = new() { IsVisible = false, Background = new SolidColorBrush(Color.Parse("#CC15161A")) };
+    readonly Border _andamento = new() { IsVisible = false, Background = Painel, Padding = new Thickness(20, 12) };
+    readonly TextBlock _etapa = T("", 14);
+    readonly ProgressBar _barra = new() { MinHeight = 8, Height = 8, CornerRadius = new CornerRadius(0), Foreground = Cobre, Background = Lateral };
+    readonly TextBlock _estado = T("", 14, Apagado);
+    readonly Button _jaCopia;
+    readonly DispatcherTimer _relogio = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly Action _mudou, _diario;
+    readonly Action<Progresso?> _andou;
+    string? _escolhido;      // pasta do mundo na tela
+    string _onde = "mundo";  // mundo, diario ou ajustes
+    int _rodada;
+
+    public JanelaPrincipal(Central central)
+    {
+        _central = central;
+        (Title, Width, Height, MinWidth, MinHeight, Background, Icon, FontFamily, FontSize) =
+            ("Estrato", 1180, 780, 940, 620, Fundo, Aplicativo.Icone, Leitura, 15);
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        _jaCopia = Botao("Copiar sem esperar", () => _central.Vigia?.TentarAgora());
+
+        _andamento.Child = new Grid
+        {
+            ColumnDefinitions = new("*,Auto"), ColumnSpacing = 20,
+            Children = { Coluna(6, _etapa, _barra), Botao("Cancelar", _central.Cancelar).Em(1) },
+        };
+        Remontar();
+
+        _mudou = () => Dispatcher.UIThread.Post(() => _ = Atualizar());
+        _andou = p => Dispatcher.UIThread.Post(() => MostrarAndamento(p));
+        _diario = () => Dispatcher.UIThread.Post(() => { if (_onde == "diario") _tela.Content = TelaDoDiario.Criar(_central); });
+        _central.Mudou += _mudou;
+        _central.Andou += _andou;
+        _central.Diario.Mudou += _diario;
+        _relogio.Tick += (_, _) => MostrarEstado();
+        _relogio.Start();
+        Activated += (_, _) => { if (_central.Ajustes.Configurado && !_central.Ocupado) _ = Atualizar(); };
+        Closed += (_, _) =>
+        {
+            _relogio.Stop();
+            _central.Mudou -= _mudou;
+            _central.Andou -= _andou;
+            _central.Diario.Mudou -= _diario;
+        };
+    }
+
+    public void Remontar()
+    {
+        if (!_central.Ajustes.Configurado)
+        {
+            Content = new Panel { Children = { new TelaDeBoasVindas(_central, this), _sobre } };
+            return;
+        }
+        if (Content is Panel antigo) antigo.Children.Clear();
+        Button Menu(string texto, string onde) => Botao(texto, () => Ir(onde));
+        var lateral = new DockPanel { Margin = new Thickness(14, 16) };
+        var baixo = Coluna(12,
+            Coluna(8, _estado, _jaCopia),
+            Linha(8, Menu("Diário", "diario"), Menu("Ajustes", "ajustes")));
+        DockPanel.SetDock(baixo, Dock.Bottom);
+        var marca = Titulo("Estrato", 26).Margem(8, 0, 0, 14);
+        DockPanel.SetDock(marca, Dock.Top);
+        lateral.Children.AddRange([marca, baixo, new ScrollViewer { Content = _mundos, Margin = new Thickness(0, 0, 0, 14) }]);
+
+        var direita = new DockPanel().Em(1);
+        DockPanel.SetDock(_andamento, Dock.Bottom);
+        direita.Children.AddRange([_andamento, _tela]);
+        Content = new Panel
+        {
+            Children =
+            {
+                new Grid { ColumnDefinitions = new("272,*"), Children = { new Border { Background = Lateral, Child = lateral }, direita } },
+                _sobre,
+            },
+        };
+        MostrarEstado();
+        _ = Atualizar();
+    }
+
+    public void Ir(string onde)
+    {
+        _onde = onde;
+        foreach (var b in _mundos.Children.OfType<RadioButton>()) b.IsChecked = onde == "mundo" && Equals(b.Tag, _escolhido);
+        if (onde == "diario") _tela.Content = TelaDoDiario.Criar(_central);
+        else if (onde == "ajustes") _tela.Content = new TelaDeAjustes(_central, this);
+        else _ = Atualizar();
+    }
+
+    public async Task Atualizar()
+    {
+        if (!_central.Ajustes.Configurado) return;
+        var rodada = ++_rodada;
+        List<ItemDaLista> itens;
+        try { itens = await _central.Listar(); }
+        catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { if (_onde == "mundo") _tela.Content = Vazio("Não consegui ler os mundos", e.Message); return; }
+        if (rodada != _rodada) return;   // já há uma leitura mais nova
+        if (!itens.Any(i => i.Pasta == _escolhido)) _escolhido = itens.FirstOrDefault()?.Pasta;
+
+        _mundos.Children.Clear();
+        foreach (var item in itens)
+        {
+            var (texto, cor) = Situacao(item);
+            var b = new RadioButton
+            {
+                GroupName = "mundos", Tag = item.Pasta, IsChecked = _onde == "mundo" && item.Pasta == _escolhido,
+                Content = new Grid
+                {
+                    ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12,
+                    Children =
+                    {
+                        Figura(item, 40),
+                        Coluna(0, new TextBlock { Text = item.Titulo, FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Texto, TextTrimming = TextTrimming.CharacterEllipsis },
+                            new TextBlock { Text = texto, FontSize = 13, Foreground = cor, TextTrimming = TextTrimming.CharacterEllipsis }).Em(1),
+                    },
+                },
+            }.Descrito($"{item.Titulo}, {texto}");
+            b.Classes.Add("linha");
+            b.Click += (_, _) => { _escolhido = item.Pasta; _onde = "mundo"; MostrarMundo(item); };
+            _mundos.Children.Add(b);
+        }
+        if (_onde != "mundo") return;
+        if (itens.FirstOrDefault(i => i.Pasta == _escolhido) is { } atual) MostrarMundo(atual);
+        else _tela.Content = Vazio("Nenhum mundo por aqui ainda", "Crie um mundo no Minecraft ou, em Ajustes, ligue a pasta de outro launcher.",
+            Botao("Abrir ajustes", () => Ir("ajustes")));
+    }
+
+    void MostrarMundo(ItemDaLista item)
+    {
+        var antiga = _tela.Content as TelaDoMundo;
+        _tela.Content = new TelaDoMundo(_central, this, item, antiga?.Pasta == item.Pasta ? antiga.Lembrar : null);
+    }
+
+    static (string, IBrush) Situacao(ItemDaLista i) => i.Protecao switch
+    {
+        Protecoes.Protegido => ($"Cópia de {Quando(i.Copias[0].Data).ToLower(Aplicativo.Brasil).Replace(",", " às")}", i.Copias[0].Boa ? Apagado : Ouro),
+        Protecoes.SemCopia => ("Ainda sem cópia", Ouro),
+        Protecoes.Apagado => ("Saiu do jogo, cópia guardada", Perigo),
+        _ => ("Fora da cópia automática", Apagado),
+    };
+
+    static Control Vazio(string titulo, string texto, Control? acao = null)
+    {
+        var c = Coluna(12, Titulo(titulo, 26), T(texto, 16, Apagado), acao);
+        (c.MaxWidth, c.VerticalAlignment, c.HorizontalAlignment) = (460, VerticalAlignment.Center, HorizontalAlignment.Center);
+        return c;
+    }
+
+    void MostrarEstado()
+    {
+        var a = _central.Ajustes;
+        var estado = _central.Vigia?.Estado ?? Estado.Vigiando;
+        _estado.Text = !a.CopiaAutomatica ? "A cópia automática está desligada. Ligue em Ajustes." : estado switch
+        {
+            Estado.Jogando => "Minecraft aberto. A cópia vem quando você fechar.",
+            Estado.EsperandoLauncher => "Jogo fechado. Copio assim que o launcher fechar também.",
+            Estado.EsperandoArquivos => "Esperando o jogo terminar de gravar.",
+            Estado.Copiando => "Fazendo a cópia.",
+            Estado.TentandoDeNovo => "A última tentativa não deu certo. Vou tentar de novo sozinho.",
+            _ => "Vigiando. Pode jogar, a cópia é feita quando você fechar.",
+        };
+        _jaCopia.IsVisible = a.CopiaAutomatica && estado is Estado.EsperandoLauncher or Estado.TentandoDeNovo;
+    }
+
+    void MostrarAndamento(Progresso? p)
+    {
+        _andamento.IsVisible = p is not null;
+        if (p is null) return;
+        _etapa.Text = p.Total > 0 ? $"{p.Mundo}: {p.Etapa.ToLower(Aplicativo.Brasil)} {Arquivos.Tamanho(p.Feito)} de {Arquivos.Tamanho(p.Total)}" : $"{p.Mundo}: {p.Etapa.ToLower(Aplicativo.Brasil)}";
+        _barra.IsIndeterminate = p.Total == 0;
+        _barra.Value = p.Fracao * 100;
+    }
+
+    // ---------- Perguntas e avisos por cima da janela ----------
+
+    /// <summary>Pergunta com um botão de confirmar e outro de cancelar. Esc cancela.</summary>
+    public Task<bool> Perguntar(string titulo, string texto, string confirmar, string classe = "copiar") => Cartao(titulo, texto, confirmar, classe, "Cancelar");
+
+    public Task Avisar(string titulo, string texto) => Cartao(titulo, texto, "Entendi", "", null);
+
+    Task<bool> Cartao(string titulo, string texto, string sim, string classe, string? nao)
+    {
+        var resposta = new TaskCompletionSource<bool>();
+        void Fechar(bool r) { _sobre.IsVisible = false; _sobre.Children.Clear(); resposta.TrySetResult(r); }
+        var bSim = Botao(sim, () => Fechar(true), classe);
+        var bNao = nao is null ? null : Botao(nao, () => Fechar(false));
+        (nao is null ? bSim : bNao!).IsCancel = true;
+        var botoes = Linha(10, bNao, bSim);
+        botoes.HorizontalAlignment = HorizontalAlignment.Right;
+        var caixa = Caixa(Coluna(14, Titulo(titulo, 24), T(texto, 15), botoes), 26);
+        (caixa.MaxWidth, caixa.VerticalAlignment, caixa.HorizontalAlignment) = (520, VerticalAlignment.Center, HorizontalAlignment.Center);
+        _sobre.Children.Clear();
+        _sobre.Children.Add(caixa);
+        _sobre.IsVisible = true;
+        bSim.AttachedToVisualTree += (_, _) => bSim.Focus();
+        bSim.Focus();
+        return resposta.Task;
+    }
+
+    /// <summary>Roda uma ação e, se der errado, explica o motivo.</summary>
+    public async Task<bool> Tentar(string falhou, Func<Task> acao)
+    {
+        if (_central.Ocupado) { await Avisar("Um momento", "Já há uma cópia ou restauração em andamento. Espere terminar e tente de novo."); return false; }
+        try { await acao(); return true; }
+        catch (OperationCanceledException) { return false; }
+        catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException or InvalidDataException) { await Avisar(falhou, e.Message); return false; }
+    }
+
+    public async Task<string?> EscolherPasta(string titulo)
+    {
+        var r = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = titulo });
+        return r.Count > 0 ? r[0].TryGetLocalPath() : null;
+    }
+}
