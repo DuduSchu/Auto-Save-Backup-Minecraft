@@ -59,6 +59,20 @@ public static class Mundos
         catch (InvalidDataException) { return false; }
     }
 
+    /// <summary>Muda o título que o jogo mostra na lista. Só para um mundo recém-extraído, nunca para um em uso.</summary>
+    public static void MudarTitulo(string pasta, string titulo)
+    {
+        foreach (var nome in new[] { "level.dat", "level.dat_old" })
+        {
+            var arquivo = Path.Combine(pasta, nome);
+            if (!File.Exists(arquivo)) continue;
+            byte[]? novo;
+            try { using var f = Arquivos.Ler(arquivo); novo = Nbt.ComTitulo(f, titulo); }
+            catch (InvalidDataException) { continue; }   // já veio estragado na cópia: fica como está
+            if (novo is not null) File.WriteAllBytes(arquivo, novo);
+        }
+    }
+
     /// <summary>Lê os dados do mundo. O que não existir fica em branco; nunca dá erro.</summary>
     public static FichaDoMundo LerFicha(string pasta)
     {

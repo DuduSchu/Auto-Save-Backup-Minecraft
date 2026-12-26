@@ -145,7 +145,7 @@ public sealed class TelaDoMundo : UserControl
 
         var voltar = Botao(Existe ? "Voltar para esta cópia" : "Trazer o mundo de volta", () => Voltar(c), "voltar");
         var novo = Botao("Abrir como outro mundo", () => ComoNovo(c));
-        ToolTip.SetTip(novo, "Cria um mundo separado a partir da cópia. O atual não muda.");
+        ToolTip.SetTip(novo, "Cria um mundo separado a partir da cópia, com o nome que você escolher. O atual não muda.");
         var conferir = Botao("Conferir", () => Conferir(c));
         ToolTip.SetTip(conferir, "Relê a cópia inteira e compara com o original");
         var fixar = Botao(c.Fixada ? "Soltar" : "Fixar", async () =>
@@ -228,8 +228,14 @@ public sealed class TelaDoMundo : UserControl
 
     async Task ComoNovo(Copia c) => await _janela.Tentar("O mundo novo não foi criado", async () =>
     {
-        var nome = await _central.AbrirComoNovo(c);
-        await _janela.Avisar("Mundo criado", $"Ele aparece no Minecraft com o mesmo título do original. Para diferenciar, veja o nome da pasta logo abaixo do título: {nome}");
+        var (ajustes, saves) = (_central.Ajustes, Path.GetDirectoryName(_item.Pasta)!);
+        var usados = await Task.Run(() => Restauracao.NomesUsados(saves, ajustes));
+        var escolhido = await _janela.PedirNome("Que nome dar ao novo mundo?",
+            $"Ele será criado como era {NaFrase(c.Data)}. O nome vale para a lista de mundos do Minecraft e para a pasta em saves. O mundo atual não muda.",
+            Restauracao.SugerirNome(_item.Nome, c.Data, usados), Restauracao.MaximoDoNome, "Criar mundo", n => Restauracao.ProblemaNoNome(n, usados));
+        if (escolhido is null) return;
+        var nome = await _central.AbrirComoNovo(c, escolhido);
+        await _janela.Avisar("Mundo criado", $"Ele aparece no Minecraft como {nome}.\n\nO Estrato não copia este mundo sozinho. Se for jogar nele, ligue a cópia automática em Ajustes.");
     });
 
     async Task Conferir(Copia c) => await _janela.Tentar("Esta cópia tem um problema", async () =>

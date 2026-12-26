@@ -45,17 +45,74 @@ public sealed class TestesDaRestauracao : IDisposable
     }
 
     [Fact]
-    public void Abre_a_copia_como_outro_mundo()
+    public void Abre_a_copia_como_outro_mundo_com_o_nome_escolhido()
     {
         var mundo = f.Mundo();
+        File.Copy(Path.Combine(mundo, "level.dat"), Path.Combine(mundo, "level.dat_old"));
         f.Copiar();
         var antes = Fabrica.Foto(mundo);
-        var nome = Restauracao.AbrirComoNovo(f.Copias()[0].Arquivo, f.Ajustes);
-        var outro = Restauracao.AbrirComoNovo(f.Copias()[0].Arquivo, f.Ajustes);
-        Assert.NotEqual(nome, outro);
+        var arquivo = f.Copias()[0].Arquivo;
+        const string nome = "Vila do Açaí 🏰";
+        Assert.Equal(nome, Restauracao.AbrirComoNovo(arquivo, $"  {nome} ", f.Ajustes));
+        var novo = Path.Combine(f.Saves, nome);
         Assert.Equal(antes, Fabrica.Foto(mundo));
-        Assert.Equal(antes, Fabrica.Foto(Path.Combine(f.Saves, nome)));
         Assert.Empty(Directory.GetDirectories(Trabalho));
+
+        // Só o título muda; o resto do mundo e dos dados dele é igual
+        static Dictionary<string, string> SemLevel(Dictionary<string, string> foto) => foto.Where(p => !p.Key.StartsWith("level.dat")).ToDictionary();
+        Assert.Equal(SemLevel(antes), SemLevel(Fabrica.Foto(novo)));
+        foreach (var level in new[] { "level.dat", "level.dat_old" })
+        {
+            var (velho, atual) = (Abrir(Path.Combine(mundo, level)), Abrir(Path.Combine(novo, level)));
+            // O Java exige o emoji em dois pedaços de 3 bytes
+            byte[] titulo = [.. "Vila do Açaí "u8, 0xED, 0xA0, 0xBC, 0xED, 0xBF, 0xB0];
+            Assert.Equal(Trocar(velho, "Consolidado"u8.ToArray(), titulo), atual);
+        }
+        Assert.Equal(Mundos.LerFicha(mundo) with { Titulo = nome }, Mundos.LerFicha(novo));
+        Assert.True(Mundos.LevelLegivel(novo));
+
+        // Repetir o nome, mesmo com outras maiúsculas, não sobrescreve nada
+        var criado = Fabrica.Foto(novo);
+        Assert.Throws<Falha>(() => Restauracao.AbrirComoNovo(arquivo, nome, f.Ajustes));
+        Assert.Throws<Falha>(() => Restauracao.AbrirComoNovo(arquivo, "CONSOLIDADO", f.Ajustes));
+        Assert.Equal(criado, Fabrica.Foto(novo));
+        Assert.Equal(antes, Fabrica.Foto(mundo));
+
+        static byte[] Abrir(string caminho)
+        {
+            using var g = new System.IO.Compression.GZipStream(File.OpenRead(caminho), System.IO.Compression.CompressionMode.Decompress);
+            using var m = new MemoryStream();
+            g.CopyTo(m);
+            return m.ToArray();
+        }
+        static byte[] Trocar(byte[] tudo, byte[] de, byte[] para)
+        {
+            var i = tudo.AsSpan().IndexOf(de);
+            return [.. tudo[..(i - 2)], 0, (byte)para.Length, .. para, .. tudo[(i + de.Length)..]];
+        }
+    }
+
+    [Fact]
+    public void Nome_do_mundo_novo_e_conferido()
+    {
+        f.Mundo();
+        var ilha = f.Mundo("Ilha perdida");
+        f.Copiar();
+        Directory.Delete(ilha, true);
+        var usados = Restauracao.NomesUsados(f.Saves, f.Ajustes);
+        foreach (var ruim in new[] { "", ".", "..", "a/b", "a\\b", "../fora", "C:mundo", "o quê?", "fim.", "CON", "nul.txt", "a\tb", new string('a', 101), "consolidado" })
+            Assert.NotNull(Restauracao.ProblemaNoNome(ruim, usados));
+        foreach (var bom in new[] { "Consolidado 2", "Mundo do João (teste)", "v1.21 - redstone", "世界", new string('a', 100) })
+            Assert.Null(Restauracao.ProblemaNoNome(bom, usados));
+        // As cópias de um mundo que saiu do jogo não podem se misturar às de um novo
+        Assert.NotNull(Restauracao.ProblemaNoNome("Ilha Perdida", usados));
+
+        var data = new DateTime(2026, 12, 25, 18, 31, 0);
+        var sugestao = Restauracao.SugerirNome("Consolidado", data, usados);
+        Assert.Equal("Consolidado (cópia de 2026-12-25 18-31)", sugestao);
+        usados.Add(sugestao);
+        Assert.Equal(sugestao + " 2", Restauracao.SugerirNome("Consolidado", data, usados));
+        Assert.Null(Restauracao.ProblemaNoNome(Restauracao.SugerirNome(new string('m', 200), data, usados), usados));
     }
 
     [Fact]

@@ -343,4 +343,53 @@ public sealed class TestesDaJanela : IDisposable
         aviso.Close();
         return true;   // sem devolver algo, o Dispatch não esperaria o teste terminar
     }, CancellationToken.None);
+
+    [Fact]
+    public Task Abrir_como_outro_mundo_pede_o_nome() => Sessao.Dispatch<bool>(async () =>
+    {
+        f.Mundo();
+        f.Copiar();
+        var central = Central();
+        var janela = new JanelaPrincipal(central);
+        janela.Show();
+        bool Pergunta() => Textos(janela).Contains("Que nome dar ao novo mundo?");
+        TextBox Campo() => janela.GetVisualDescendants().OfType<TextBox>().First(c => Avalonia.Automation.AutomationProperties.GetName(c) == "Nome do mundo");
+        void Tecla(PhysicalKey k) { janela.KeyPressQwerty(k, RawInputModifiers.None); janela.KeyReleaseQwerty(k, RawInputModifiers.None); }
+        async Task AbrirPergunta() { Clicar(Botao(janela, "Abrir como outro mundo")); await Esperar(janela, Pergunta); }
+        await Esperar(janela, () => janela.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Abrir como outro mundo"));
+
+        // A sugestão já vem selecionada: digitar troca o nome inteiro. Esc desiste sem criar nada
+        await AbrirPergunta();
+        Assert.StartsWith("Consolidado (cópia de ", Campo().Text);
+        Assert.True(Campo().IsFocused);
+        Fotografar(janela, "nome");
+        Tecla(PhysicalKey.Escape);
+        await Task.Delay(200);
+        Assert.False(Pergunta());
+        Assert.Single(Directory.GetDirectories(f.Saves));
+
+        await AbrirPergunta();
+        janela.KeyTextInput("consolidado");
+        await Task.Delay(100);
+        Assert.Equal("consolidado", Campo().Text);
+        Assert.False(Botao(janela, "Criar mundo").IsEnabled);
+        Assert.Contains(Textos(janela), t => t.StartsWith("Já existe um mundo"));
+        Fotografar(janela, "nome-usado");
+        Tecla(PhysicalKey.Enter);   // com o nome recusado, Enter não faz nada
+        await Task.Delay(100);
+        Assert.True(Pergunta());
+
+        janela.KeyTextInput(" da vila");
+        await Task.Delay(100);
+        Tecla(PhysicalKey.Enter);
+        await Esperar(janela, () => Textos(janela).Contains("Mundo criado"));
+        Fotografar(janela, "nome-criado");
+        var novo = Path.Combine(f.Saves, "consolidado da vila");
+        Assert.Equal("consolidado da vila", Mundos.LerFicha(novo).Titulo);
+        Assert.Contains(novo, central.Ajustes.MundosFora);
+        Clicar(Botao(janela, "Entendi"));
+        await Esperar(janela, () => Textos(janela).Contains("consolidado da vila"));
+        janela.Close();
+        return true;
+    }, default);
 }

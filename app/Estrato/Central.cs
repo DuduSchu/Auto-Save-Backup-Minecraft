@@ -213,12 +213,13 @@ public sealed class Central
         return true;
     });
 
-    public Task<string> AbrirComoNovo(Copia copia) => Sozinho((progresso, parar) =>
+    public Task<string> AbrirComoNovo(Copia copia, string escolhido) => Sozinho((progresso, parar) =>
     {
-        var nome = Restauracao.AbrirComoNovo(copia.Arquivo, Ajustes, progresso, parar);
+        var nome = Restauracao.AbrirComoNovo(copia.Arquivo, escolhido, Ajustes, progresso, parar);
         // Um mundo tirado de uma cópia não precisa ser copiado de novo
         var novos = Ajustes.Clonar();
-        novos.MundosFora.Add(Path.Combine(Path.GetDirectoryName(copia.Manifesto.origem)!, nome));
+        var pasta = Path.Combine(Path.GetDirectoryName(copia.Manifesto.origem)!, nome);
+        if (!novos.MundosFora.Any(f => Arquivos.MesmoCaminho(f, pasta))) novos.MundosFora.Add(pasta);
         Salvar(novos);
         Diario.Anotar(Diario.Tipo.Copia, $"Criei o mundo {nome} a partir da cópia.");
         return nome;

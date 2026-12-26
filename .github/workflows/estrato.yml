@@ -25,11 +25,11 @@ jobs:
       - name: Usar o Estrato.exe de verdade
         shell: powershell
         run: |
-          # Começa pela versão 1.1.0, já publicada, para testar também a atualização
+          # Começa pela versão 1.2.0, já publicada, para testar também a atualização
           $anterior = "$env:RUNNER_TEMP\anterior\Estrato.exe"
           [void](New-Item -ItemType Directory -Force (Split-Path $anterior))
           $ProgressPreference = 'SilentlyContinue'
-          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.1.0/Estrato.exe" -OutFile $anterior -UseBasicParsing
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.2.0/Estrato.exe" -OutFile $anterior -UseBasicParsing
           ./app/testar-no-windows.ps1 -Programa "$PWD\publicado\Estrato.exe" -Anterior $anterior
       - uses: actions/upload-artifact@v7
         with:

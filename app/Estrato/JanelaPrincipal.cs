@@ -201,16 +201,32 @@ public sealed class JanelaPrincipal : Window
 
     public Task Avisar(string titulo, string texto) => Cartao(titulo, texto, "Entendi", "", null);
 
+    /// <summary>Pede um nome, já com uma sugestão. O problema aparece enquanto a pessoa digita. Devolve nada se ela cancelar.</summary>
+    public async Task<string?> PedirNome(string titulo, string texto, string sugestao, int maximo, string confirmar, Func<string, string?> problema)
+    {
+        var campo = new TextBox { Text = sugestao, MaxLength = maximo }.Descrito("Nome do mundo");
+        var aviso = T("", 14, Perigo);
+        string Nome() => (campo.Text ?? "").Trim();
+        return await Cartao(titulo, texto, confirmar, "copiar", "Cancelar", Coluna(6, campo, aviso), campo, sim =>
+        {
+            void Rever() { aviso.Text = problema(Nome()) ?? ""; aviso.IsVisible = aviso.Text != ""; sim.IsEnabled = !aviso.IsVisible; }
+            campo.TextChanged += (_, _) => Rever();
+            campo.AttachedToVisualTree += (_, _) => campo.SelectAll();   // digitar já troca a sugestão
+            sim.IsDefault = true;
+            Rever();
+        }) ? Nome() : null;
+    }
+
     readonly SemaphoreSlim _umCartao = new(1);   // dois avisos ao mesmo tempo aparecem um depois do outro
 
-    async Task<bool> Cartao(string titulo, string texto, string sim, string classe, string? nao)
+    async Task<bool> Cartao(string titulo, string texto, string sim, string classe, string? nao, Control? extra = null, Control? foco = null, Action<Button>? preparar = null)
     {
         await _umCartao.WaitAsync();
-        try { return await MostrarCartao(titulo, texto, sim, classe, nao); }
+        try { return await MostrarCartao(titulo, texto, sim, classe, nao, extra, foco, preparar); }
         finally { _umCartao.Release(); }
     }
 
-    Task<bool> MostrarCartao(string titulo, string texto, string sim, string classe, string? nao)
+    Task<bool> MostrarCartao(string titulo, string texto, string sim, string classe, string? nao, Control? extra, Control? foco, Action<Button>? preparar)
     {
         var resposta = new TaskCompletionSource<bool>();
         void Fechar(bool r) { _sobre.IsVisible = false; _sobre.Children.Clear(); resposta.TrySetResult(r); }
@@ -219,12 +235,13 @@ public sealed class JanelaPrincipal : Window
         (nao is null ? bSim : bNao!).IsCancel = true;
         var botoes = Linha(10, bNao, bSim);
         botoes.HorizontalAlignment = HorizontalAlignment.Right;
-        var caixa = Caixa(Coluna(14, Titulo(titulo, 24), T(texto, 15), botoes), 26);
+        var caixa = Caixa(Coluna(14, Titulo(titulo, 24), T(texto, 15), extra, botoes), 26);
         (caixa.MaxWidth, caixa.VerticalAlignment, caixa.HorizontalAlignment) = (520, VerticalAlignment.Center, HorizontalAlignment.Center);
+        preparar?.Invoke(bSim);
         _sobre.Children.Clear();
         _sobre.Children.Add(caixa);
         _sobre.IsVisible = true;
-        var primeiro = classe == "perigo" ? bNao! : bSim;   // Enter sem querer não pode apagar nada
+        var primeiro = foco ?? (classe == "perigo" ? bNao! : bSim);   // Enter sem querer não pode apagar nada
         primeiro.AttachedToVisualTree += (_, _) => primeiro.Focus();
         primeiro.Focus();
         return resposta.Task;
