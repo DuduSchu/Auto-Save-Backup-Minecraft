@@ -11,7 +11,7 @@ public sealed class TelaDeBoasVindas : UserControl
     readonly Central _central;
     readonly JanelaPrincipal _janela;
     readonly Ajustes _a;
-    readonly TextBlock _destino = T("", 16, forte: true), _alerta = T("", 14, Ouro);
+    readonly TextBlock _destino = T("", 16, forte: true), _alerta = T("", 14, Ouro), _achados = T("", 16);
 
     public TelaDeBoasVindas(Central central, JanelaPrincipal janela)
     {
@@ -39,7 +39,7 @@ public sealed class TelaDeBoasVindas : UserControl
             Coluna(6, Titulo("Seus mundos, camada por camada", 36),
                 T("O Estrato guarda uma cópia do seu mundo cada vez que você termina de jogar. Se algo der errado, você volta para o dia que quiser.", 17, Apagado)),
             Parte("Mundos", T(achei, 16)),
-            Parte("Onde guardar as cópias", Linha(14, _destino, Botao("Trocar", Trocar)),
+            Parte("Onde guardar as cópias", Linha(14, _destino, Botao("Trocar", Trocar)), _achados,
                 T("Cada cópia é um arquivo .zip, guardado aqui em uma pasta com o nome do mundo. Não é preciso criar nada antes.", 14, Apagado), _alerta),
             Parte("Backup em nuvem", new EscolhaDaNuvem(_janela, _a.DestinoExtra, p => { _a.DestinoExtra = p; return Task.FromResult(true); })),
             antiga is null && !ligada ? null : Parte("Ferramenta anterior", T(
@@ -68,6 +68,17 @@ public sealed class TelaDeBoasVindas : UserControl
         var mesmo = Discos.MesmoDisco(_a.Destino, Environment.ExpandEnvironmentVariables(_a.Fontes[0].Caminho));
         _alerta.Text = "Esta pasta fica no mesmo disco do jogo. Se o disco falhar, perdem-se o mundo e as cópias. Se tiver outro disco, prefira ele.";
         _alerta.IsVisible = mesmo;
+        _ = ProcurarCopias(_a.Destino);
+    }
+
+    // A pasta escolhida já tem cópias, talvez de antes de formatar o Windows? O disco pode demorar a acordar.
+    async Task ProcurarCopias(string destino)
+    {
+        _achados.IsVisible = false;
+        var nomes = (await Task.Run(() => Reencontro.ComCopias(destino))).Select(a => a.Nome).ToList();
+        if (nomes.Count == 0 || destino != _a.Destino) return;
+        _achados.Text = $"Achei cópias de {(nomes.Count == 1 ? "1 mundo" : $"{nomes.Count} mundos")} em {destino}: {string.Join(", ", nomes.Take(6))}{(nomes.Count > 6 ? " e outros" : "")}. O que não estiver no jogo pode voltar com um clique, depois de começar.";
+        _achados.IsVisible = true;
     }
 
     async Task Trocar()
@@ -88,6 +99,7 @@ public sealed class TelaDeBoasVindas : UserControl
                 Directory.CreateDirectory(_a.Destino);
                 // A pasta já tem cópias de antes, talvez de um Windows que foi formatado: guarda pelo menos os dias que já estão lá
                 _a.DiasGuardados = Math.Max(_a.DiasGuardados, Limpeza.DiasJaGuardados(_a.Destino));
+                _a.DiasNoExtra = Math.Max(_a.DiasNoExtra, Limpeza.DiasJaGuardados(_a.DestinoExtra));
                 if (!OperatingSystem.IsWindows()) return;
                 Instalacao.Instalar(Environment.ProcessPath!);
                 Instalacao.IniciarComWindows(true);
@@ -99,6 +111,7 @@ public sealed class TelaDeBoasVindas : UserControl
         IsEnabled = true;
         if (!deu) return;
         _janela.Remontar();
+        await _janela.OferecerReencontro();
         await _janela.Tentar("A primeira cópia não foi feita", async () =>
         {
             var r = await _central.Copiar(Motivo.Manual);

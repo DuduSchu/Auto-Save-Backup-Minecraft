@@ -9,7 +9,7 @@ using static Estrato.Tema;
 namespace Estrato;
 
 /// <summary>Um mundo: à esquerda, as cópias em camadas; à direita, a camada escolhida e o mapa.</summary>
-public sealed class TelaDoMundo : UserControl
+public sealed partial class TelaDoMundo : UserControl
 {
     readonly Central _central;
     readonly JanelaPrincipal _janela;
@@ -26,10 +26,11 @@ public sealed class TelaDoMundo : UserControl
     public string? Lembrar => Escolhida == _item.Copias.FirstOrDefault()?.Nome ? null : Escolhida;
     string? Escolhida { get; set; }
 
-    public TelaDoMundo(Central central, JanelaPrincipal janela, ItemDaLista item, string? escolhida)
+    public TelaDoMundo(Central central, JanelaPrincipal janela, ItemDaLista item, string? escolhida, Lugar? marcado = null)
     {
         (_central, _janela, _item) = (central, janela, item);
         Escolhida = item.Copias.Any(c => c.Nome == escolhida) ? escolhida : item.Copias.FirstOrDefault()?.Nome;
+        _dimensao = marcado?.Dimensao ?? Dimensao.Superficie;
 
         var corpo = item.Copias.Count == 0 ? SemCopias() : new Grid
         {
@@ -37,8 +38,8 @@ public sealed class TelaDoMundo : UserControl
             Children = { new ScrollViewer { Content = Camadas() }, new ScrollViewer { Content = Coluna(18, _detalhe, QuadroDoMapa()).Margem(0, 0, 14, 0) }.Em(1) },
         };
         Content = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 22, Margin = new Thickness(28, 24, 28, 20), Children = { Cabecalho(), corpo.Em(0, 1) } };
-        if (item.Copias.Count > 0) { MostrarDetalhe(); _ = LerMapa(); }
-        DetachedFromVisualTree += (_, _) => _lendo.Cancel();
+        if (item.Copias.Count > 0) { MostrarDetalhe(); _ = LerMapa(); if (marcado is { } lugar) _ = Marcar(lugar); }
+        DetachedFromVisualTree += (_, _) => { _lendo.Cancel(); _comparando.Cancel(); };
     }
 
     bool Existe => _item.Protecao != Protecoes.Apagado;
@@ -110,7 +111,7 @@ public sealed class TelaDoMundo : UserControl
     Control Camadas()
     {
         var lista = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
-        lista.Children.Add(Faixa(new Camada(null), 46, Existe ? "Agora" : "Vazio", DesdeAUltima()));
+        lista.Children.Add(Faixa(new Camada(null), 46, TituloDaFaixa(Existe ? "Agora" : "Vazio"), TextoDaFaixa(DesdeAUltima())));
         for (var i = 0; i < _item.Copias.Count; i++)
         {
             var c = _item.Copias[i];
@@ -118,25 +119,31 @@ public sealed class TelaDoMundo : UserControl
             var dias = i + 1 < _item.Copias.Count ? (c.Data - _item.Copias[i + 1].Data).TotalDays : 1;
             var altura = 58 + Math.Clamp(dias, 0, 14) * 4;
             var (extra, cor) = Etiqueta(i);
+            var (camada, textoDaFaixa) = (new Camada(c), TextoDaFaixa(extra, cor));
+            var tituloDaFaixa = TituloDaFaixa(Quando(c.Data));
             var b = new RadioButton
             {
                 GroupName = "camadas", IsChecked = c.Nome == Escolhida,
-                Content = Faixa(new Camada(c), altura, Quando(c.Data), extra, cor),
+                Content = Faixa(camada, altura, tituloDaFaixa, textoDaFaixa),
             }.Descrito($"Cópia de {Quando(c.Data)}. {extra}");
             b.Classes.Add("linha");
             b.Classes.Add("camada");
             b.Click += (_, _) => { Escolhida = c.Nome; MostrarDetalhe(); _ = LerMapa(); };
+            _faixas.Add((c, b, camada, tituloDaFaixa, textoDaFaixa));
             lista.Children.Add(b);
         }
-        lista.Children.Add(T("O cobre envelhece com a data da cópia. Quanto mais grossa a camada, mais tempo ela cobre. Ao lado, o que você jogou desde a anterior.", 13, Apagado).Margem(0, 14, 0, 0));
+        lista.Children.Add(_aoLado.Margem(0, 14, 0, 0));
         return lista;
     }
 
-    static Control Faixa(Camada camada, double altura, string titulo, string texto, IBrush? cor = null)
+    static TextBlock TituloDaFaixa(string texto) => new() { Text = texto, FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Texto };
+    static TextBlock TextoDaFaixa(string texto, IBrush? cor = null) =>
+        new() { Text = texto, FontSize = 13, Foreground = cor ?? Apagado, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
+
+    static Control Faixa(Camada camada, double altura, TextBlock titulo, TextBlock texto)
     {
         (camada.Height, camada.Width) = (altura, 120);
-        var textos = Coluna(1, new TextBlock { Text = titulo, FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Texto },
-            new TextBlock { Text = texto, FontSize = 13, Foreground = cor ?? Apagado, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis }).Em(1);
+        var textos = Coluna(1, titulo, texto).Em(1);
         textos.VerticalAlignment = VerticalAlignment.Center;
         return new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14, Children = { camada, textos } };
     }
@@ -145,6 +152,7 @@ public sealed class TelaDoMundo : UserControl
     {
         var c = _item.Copias[i];
         if (c.Problema != "") return ("Não pôde ser lida", Perigo);
+        if (c.Estragada != "") return ("Estragada", Perigo);
         // Sem as estatísticas do jogo não há o que contar, e o tamanho fica no lugar
         var historia = Vivido(i) is { } v ? (v.Curta == "" ? "menos de 1 min" : v.Curta)
             : c.Momento is { } m && Anterior(i) is null ? (m.Horas < 1 ? "menos de 1 h de jogo até aqui" : $"{m.Horas:N0} h de jogo até aqui")
@@ -179,8 +187,10 @@ public sealed class TelaDoMundo : UserControl
             "manual" => "Feita a pedido",
             _ => "",
         };
-        var fatos = string.Join(", ", new[] { origem, c.Manifesto.versao == "" ? "" : $"versão {c.Manifesto.versao}", Arquivos.Tamanho(c.Tamanho) }.Where(t => t != ""));
+        var fatos = string.Join(", ", new[] { origem, c.Manifesto.versao == "" ? "" : $"versão {c.Manifesto.versao}", Arquivos.Tamanho(c.Tamanho),
+            c.Conferida is { } vista && c.Estragada == "" ? $"conferida {NaFrase(vista)}" : "" }.Where(t => t != ""));
         var alerta = c.Problema != "" ? $"Esta cópia não pôde ser lida. {c.Problema}"
+            : c.Estragada != "" ? $"Estragada: ao reler esta cópia, o conteúdo não bateu com o original. O disco pode estar com defeito. {(_item.Copias.Any(x => x.Boa) ? "Use outra cópia." : _item.NoJogo ? "Clique em Copiar agora para fazer outra." : "Não a exclua: não há outra cópia boa deste mundo.")}"
             : !c.Manifesto.suspeita ? ""
             : c.Manifesto.motivo == "inicializacao" ? "Suspeita: a sessão anterior não terminou direito, talvez por queda de luz. Prefira uma cópia mais antiga, se puder."
             : "Suspeita: o mundo já parecia danificado quando esta cópia foi feita. Prefira uma mais antiga.";
@@ -191,7 +201,7 @@ public sealed class TelaDoMundo : UserControl
         var novo = Botao("Abrir como outro mundo", () => ComoNovo(c));
         ToolTip.SetTip(novo, "Cria um mundo separado a partir da cópia, com o nome que você escolher. O atual não muda.");
         var conferir = Botao("Conferir", () => Conferir(c));
-        ToolTip.SetTip(conferir, "Relê a cópia inteira e compara com o original");
+        ToolTip.SetTip(conferir, "Relê a cópia inteira no disco e compara com o original");
         var fixar = Botao(c.Fixada ? "Soltar" : "Fixar", async () =>
         {
             await _anotando;   // a nota que estava sendo escrita é gravada antes
@@ -218,7 +228,7 @@ public sealed class TelaDoMundo : UserControl
         _detalhe.Content = Coluna(14,
             Coluna(4, T(Quando(c.Data), 24, forte: true), T(fatos, 15, Apagado),
                 feitos == "" ? null : T($"Neste período, você {feitos}.", 15, Texto),
-                T($"Arquivo .zip: {c.Arquivo}", 13, Apagado), alerta == "" ? null : T(alerta, 15, c.Problema != "" ? Perigo : Ouro)),
+                T($"Arquivo .zip: {c.Arquivo}", 13, Apagado), alerta == "" ? null : T(alerta, 15, c.Problema != "" || c.Estragada != "" ? Perigo : Ouro)),
             Quebra(voltar, novo, fixar, conferir, Botao("Mostrar na pasta", () => Aplicativo.MostrarNaPasta(c.Arquivo)), Botao("Excluir", () => Excluir(c))),
             nota,
             Guardado());
@@ -246,11 +256,17 @@ public sealed class TelaDoMundo : UserControl
 
     async Task Voltar(Copia c)
     {
+        // Mundo de outra instalação do Windows, e aqui já há um com o mesmo nome: volta com outro nome, sem trocar nada
+        var ocupado = false;
+        var ajustes = _central.Ajustes;
+        if (!Existe && !await _janela.Tentar("O mundo não foi trazido", async () => ocupado = await Task.Run(() => Reencontro.NomeOcupado(c.Arquivo, ajustes)))) return;
+        if (ocupado) { await ComoNovo(c, $"Já existe outro mundo chamado {_item.Nome} aqui. Dê outro nome a este. "); return; }
         var perda = _item.Ficha.Momento?.Desde(c.Momento)?.Perda ?? "";
         var texto = Existe
             ? $"O mundo volta a ser como era {NaFrase(c.Data)}. {(perda == "" ? "" : $"Você deixa para trás {perda}. ")}O que você tem hoje não é apagado: fica guardado e dá para desfazer."
             : $"O mundo volta para o jogo como era {NaFrase(c.Data)}.";
-        if (c.Manifesto.suspeita) texto += "\n\nEsta cópia está marcada como suspeita. Se houver outra, prefira a outra.";
+        if (c.Estragada != "") texto += "\n\nEsta cópia não passou na conferência e pode não abrir. Se houver outra, prefira a outra. Se ela não puder ser usada, o mundo de hoje não é trocado.";
+        else if (c.Manifesto.suspeita) texto += "\n\nEsta cópia está marcada como suspeita. Se houver outra, prefira a outra.";
         if (!await _janela.Perguntar(Existe ? "Voltar para esta cópia?" : "Trazer o mundo de volta?", texto, Existe ? "Voltar" : "Trazer de volta", "voltar")) return;
         await _janela.Tentar("O mundo não foi trocado", async () =>
         {
@@ -276,22 +292,23 @@ public sealed class TelaDoMundo : UserControl
             await _janela.Tentar("A cópia não foi excluída", () => _central.Excluir(_item, c));
     }
 
-    async Task ComoNovo(Copia c) => await _janela.Tentar("O mundo novo não foi criado", async () =>
+    async Task ComoNovo(Copia c, string antes = "") => await _janela.Tentar("O mundo novo não foi criado", async () =>
     {
-        var (ajustes, saves) = (_central.Ajustes, Path.GetDirectoryName(_item.Pasta)!);
-        var usados = await Task.Run(() => Restauracao.NomesUsados(saves, ajustes));
+        var ajustes = _central.Ajustes;
+        var usados = await Task.Run(() => Restauracao.NomesUsados(Restauracao.PastaDosMundos(c.Arquivo, ajustes), ajustes));
         var escolhido = await _janela.PedirNome("Que nome dar ao novo mundo?",
-            $"Ele será criado como era {NaFrase(c.Data)}. O nome vale para a lista de mundos do Minecraft e para a pasta em saves. O mundo atual não muda.",
+            $"{antes}Ele será criado como era {NaFrase(c.Data)}. O nome vale para a lista de mundos do Minecraft e para a pasta em saves. {(antes == "" ? "O mundo atual não muda." : "O que já existe não muda.")}",
             Restauracao.SugerirNome(_item.Nome, c.Data, usados), Restauracao.MaximoDoNome, "Criar mundo", n => Restauracao.ProblemaNoNome(n, usados));
         if (escolhido is null) return;
         var nome = await _central.AbrirComoNovo(c, escolhido);
         await _janela.Avisar("Mundo criado", $"Ele aparece no Minecraft como {nome}.\n\nO Estrato não copia este mundo sozinho. Se for jogar nele, ligue a cópia automática em Ajustes.");
     });
 
-    async Task Conferir(Copia c) => await _janela.Tentar("Esta cópia tem um problema", async () =>
+    async Task Conferir(Copia c) => await _janela.Tentar("Não consegui conferir agora", async () =>
     {
-        await _central.Conferir(c, _item.Nome);
-        await _janela.Avisar("A cópia está íntegra", "Reli todos os arquivos dela e o conteúdo é igual ao do mundo original no momento da cópia.");
+        var problema = await _central.Conferir(_item, c);
+        if (problema != "") await _janela.Avisar("Esta cópia está estragada", "Reli os arquivos dela, e o conteúdo não bateu com o original. O disco das cópias pode estar com defeito, então confira também as outras. O motivo técnico está no Diário.");
+        else await _janela.Avisar("A cópia está íntegra", "Reli todos os arquivos dela e o conteúdo é igual ao do mundo original no momento da cópia.");
     });
 
     // ---------- O mapa ----------
@@ -303,11 +320,11 @@ public sealed class TelaDoMundo : UserControl
         {
             var b = new RadioButton { GroupName = "dimensao", Content = T(nome, 14), IsChecked = d == _dimensao }.Descrito(nome);
             b.Classes.Add("linha");
-            b.Click += (_, _) => { _dimensao = d; _ = LerMapa(); };
+            b.Click += (_, _) => { if (d == _dimensao) return; _dimensao = d; Desmarcar(); _ = LerMapa(); };
             abas.Children.Add(b);
         }
         _mapa.Height = 250;
-        return Caixa(Coluna(12, new Grid { ColumnDefinitions = new("*,Auto"), Children = { Titulo("Terreno explorado", 20), abas.Em(1) } }, _mapa, _legenda), 18, Lateral);
+        return Caixa(Coluna(12, new Grid { ColumnDefinitions = new("*,Auto"), Children = { Titulo("Terreno explorado", 20), abas.Em(1) } }, _mapa, _legenda, EscolhaDoLugar()), 18, Lateral);
     }
 
     async Task LerMapa()
@@ -323,7 +340,7 @@ public sealed class TelaDoMundo : UserControl
                 return (Existe ? Mapa.DoMundo(_item.Pasta, dimensao, lendo.Token) : antes ?? new Mapa(), antes);
             }, lendo.Token);
             if (lendo.IsCancellationRequested) return;
-            _mapa.Mostrar(agora, antes);
+            _mapa.Mostrar(agora, antes, dimensao);
             _mapa.IsVisible = agora.Regioes.Count > 0;
             var mudados = antes is null ? 0 : Mapa.Mudados(agora, antes);
             _legenda.Text = agora.Chunks == 0 ? "Nada explorado aqui."

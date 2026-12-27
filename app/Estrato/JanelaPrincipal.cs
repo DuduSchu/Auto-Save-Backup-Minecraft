@@ -115,7 +115,9 @@ public sealed class JanelaPrincipal : Window
         var retrato = Retrato(itens);
         if (retrato == _mostrado && (_onde != "mundo" || _tela.Content is TelaDoMundo)) return;
         _mostrado = retrato;
-        if (!itens.Any(i => i.Pasta == _escolhido)) _escolhido = itens.FirstOrDefault()?.Pasta;
+        // O mundo que voltou depois de formatar o PC pode ter mudado de pasta: continua nele, pelo nome
+        if (!itens.Any(i => i.Pasta == _escolhido))
+            _escolhido = (itens.FirstOrDefault(i => _escolhido is not null && i.Pasta.Split('\\', '/')[^1] == _escolhido.Split('\\', '/')[^1]) ?? itens.FirstOrDefault())?.Pasta;
 
         _mundos.Children.Clear();
         foreach (var item in itens)
@@ -153,11 +155,13 @@ public sealed class JanelaPrincipal : Window
     void MostrarMundo(ItemDaLista item)
     {
         var antiga = _tela.Content as TelaDoMundo;
-        _tela.Content = new TelaDoMundo(_central, this, item, antiga?.Pasta == item.Pasta ? antiga.Lembrar : null);
+        _tela.Content = antiga?.Pasta == item.Pasta
+            ? new TelaDoMundo(_central, this, item, antiga.Lembrar, antiga.Marcado) : new TelaDoMundo(_central, this, item, null);
     }
 
     static (string, IBrush) Situacao(ItemDaLista i) => i.Protecao switch
     {
+        Protecoes.Protegido when i.Copias[0].Estragada != "" => ("A última cópia estragou", Perigo),
         Protecoes.Protegido => ($"Cópia de {DiaEHora(i.Copias[0].Data)}", i.Copias[0].Boa ? Apagado : Ouro),
         Protecoes.SemCopia => ("Ainda sem cópia", Ouro),
         Protecoes.SemDisco => ("Disco das cópias desligado", Ouro),
@@ -219,6 +223,34 @@ public sealed class JanelaPrincipal : Window
             sim.IsDefault = true;
             Rever();
         }) ? Nome() : null;
+    }
+
+    /// <summary>
+    /// Se a pasta das cópias tem mundos que não estão no jogo, oferece trazê-los com um clique. Um resumo só, no fim.
+    /// </summary>
+    public async Task OferecerReencontro()
+    {
+        List<Perdido> perdidos = [];
+        var ajustes = _central.Ajustes;
+        if (!await Tentar("Não consegui olhar as cópias", async () => perdidos = await Task.Run(() => Reencontro.Procurar(ajustes)), mesmoOcupado: true)) return;
+        var voltam = perdidos.Where(p => p.Motivo == "").ToList();
+        if (voltam.Count == 0) return;
+        const int Mostrar = 8;
+        var lista = string.Join("\n", voltam.Take(Mostrar).Select(p => $"•  {p.Nome}, como era {NaFrase(p.Melhor!.Data)}"
+            + (p.Preterida is { } n ? $". Há uma cópia mais nova, de {DiaEHora(n.Data)}, mas {(n.Problema == "" && n.Estragada == "" ? "suspeita" : "com problema")}. Ela continua na tela do mundo" : "")));
+        if (voltam.Count > Mostrar) lista += $"\n•  e mais {voltam.Count - Mostrar}";
+        if (!await Cartao(voltam.Count == 1 ? "Trazer seu mundo de volta?" : "Trazer seus mundos de volta?",
+            $"{(voltam.Count == 1 ? "Este mundo tem cópia e não está" : "Estes mundos têm cópia e não estão")} no jogo:\n\n{lista}\n\nNada que já está no jogo muda. Se preferir, deixe para depois: as cópias continuam guardadas.",
+            "Trazer de volta", "voltar", "Agora não")) return;
+
+        List<Volta> voltas = [];
+        if (!await Tentar("Os mundos não voltaram", async () => voltas = await _central.Reencontrar(), mesmoOcupado: true)) return;
+        var (vieram, fora) = (voltas.Where(v => v.Problema == "").Select(v => v.Nome).ToList(), voltas.Where(v => v.Problema != "").ToList());
+        var texto = vieram.Count == 0 ? "" : $"De volta na pasta do jogo: {string.Join(", ", vieram)}.";
+        if (fora.Count > 0)
+            texto += $"{(texto == "" ? "" : "\n\n")}Não {(fora.Count == 1 ? "voltou" : "voltaram")}, e as cópias continuam guardadas:\n{string.Join("\n", fora.Take(Mostrar).Select(v => $"•  {v.Nome}: {v.Problema}"))}";
+        if (fora.Count > Mostrar) texto += $"\n•  e mais {fora.Count - Mostrar}, que estão no Diário";
+        await Avisar(fora.Count == 0 ? "Pronto, pode jogar" : vieram.Count == 0 ? "Os mundos não voltaram" : "Nem todos os mundos voltaram", texto);
     }
 
     readonly SemaphoreSlim _umCartao = new(1);   // dois avisos ao mesmo tempo aparecem um depois do outro

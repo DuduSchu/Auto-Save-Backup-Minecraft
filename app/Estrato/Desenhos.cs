@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Estrato.Core;
@@ -68,15 +69,35 @@ public sealed class Camada : Control
 public sealed class DesenhoDoMapa : Control
 {
     WriteableBitmap? _imagem;
+    Enquadramento _quadro;
+    Dimensao _dimensao;
+    Lugar? _marca;
 
-    public void Mostrar(Mapa agora, Mapa? antes)
+    /// <summary>A pessoa clicou neste lugar do mapa.</summary>
+    public event Action<Lugar>? Apontou;
+
+    public DesenhoDoMapa() { ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Cross); }
+
+    public Lugar? Marca { get => _marca; set { _marca = value; InvalidateVisual(); } }
+
+    public void Mostrar(Mapa agora, Mapa? antes, Dimensao dimensao)
     {
         _imagem?.Dispose();
-        _imagem = agora.Regioes.Count == 0 ? null : Desenhar(agora, antes);
+        (_imagem, _quadro) = agora.Regioes.Count == 0 ? (null, default) : Desenhar(agora, antes);
+        _dimensao = dimensao;
         InvalidateVisual();
     }
 
-    static unsafe WriteableBitmap Desenhar(Mapa agora, Mapa? antes)
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (_imagem is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (_quadro.NoPonto(e.GetPosition(this), Bounds.Size, _dimensao) is not { } lugar) return;
+        e.Handled = true;
+        Apontou?.Invoke(lugar);
+    }
+
+    static unsafe (WriteableBitmap, Enquadramento) Desenhar(Mapa agora, Mapa? antes)
     {
         const int L = Regiao.Lado, Maximo = 1536;
         // Os limites do que foi explorado, em chunks
@@ -110,17 +131,18 @@ public sealed class DesenhoDoMapa : Control
                 if (mudou || *ponto == 0) *ponto = Tom(mudou ? cobre : pedra, .9 + Acaso(3, x, y) * .2).ToUInt32();
             }
         }
-        return b;
+        return (b, new Enquadramento(x0, z0, passo, b.PixelSize));
     }
 
     public override void Render(DrawingContext c)
     {
         if (_imagem is null) return;
-        var t = _imagem.PixelSize;
-        var escala = Math.Min(Bounds.Width / t.Width, Bounds.Height / t.Height);
-        if (escala >= 1) escala = Math.Min(8, Math.Floor(escala * 2) / 2);   // ampliação redonda, para os pontos ficarem parecidos
-        var (l, a) = (t.Width * escala, t.Height * escala);
-        using (c.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = escala >= 1 ? BitmapInterpolationMode.None : BitmapInterpolationMode.MediumQuality }))
-            c.DrawImage(_imagem, new Rect(Math.Round((Bounds.Width - l) / 2), Math.Round((Bounds.Height - a) / 2), l, a));
+        using (c.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = _quadro.Escala(Bounds.Size) >= 1 ? BitmapInterpolationMode.None : BitmapInterpolationMode.MediumQuality }))
+            c.DrawImage(_imagem, _quadro.Desenho(Bounds.Size));
+        if (_marca is not { } lugar || lugar.Dimensao != _dimensao) return;
+        // Claro por dentro e escuro por fora: aparece sobre a pedra, o cobre e o fundo
+        var marca = _quadro.Marca(lugar, Bounds.Size).Inflate(2);
+        c.DrawRectangle(null, new Pen(Tinta, 6), marca);
+        c.DrawRectangle(null, new Pen(Texto, 2.5), marca);
     }
 }

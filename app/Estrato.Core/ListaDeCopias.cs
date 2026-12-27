@@ -23,7 +23,7 @@ public static class ListaDeCopias
             texto.Append($"\r\nMundo: {Path.GetFileName(d.Pasta)}\r\n");
             foreach (var c in d.Copias())
                 texto.Append($"  {c.Data:dd/MM/yyyy 'às' HH:mm:ss}   {c.Tamanho / 1048576.0,9:N1} MB   {(c.Fixada ? FormatoDaCopia.PastaDasFixadas + "\\" : "")}{c.Nome}")
-                    .Append(c.Problema != "" ? "   [COM PROBLEMA: não pôde ser lida]" : c.Manifesto.suspeita ? "   [SUSPEITA: prefira outra]" : "")
+                    .Append(c.Problema != "" ? "   [COM PROBLEMA: não pôde ser lida]" : c.Estragada != "" ? "   [ESTRAGADA: prefira outra]" : c.Manifesto.suspeita ? "   [SUSPEITA: prefira outra]" : "")
                     .Append(c.Nota != "" ? $"   ({c.Nota})" : "").Append("\r\n");
         }
         var arquivo = Path.Combine(destino, "LISTA DE COPIAS.txt");

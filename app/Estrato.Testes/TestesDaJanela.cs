@@ -11,7 +11,7 @@ namespace Estrato.Testes;
 /// <summary>
 /// Abre a janela de verdade, sem tela, com mundos fictícios. Com ESTRATO_CAPTURAS=pasta, grava as imagens.
 /// </summary>
-public sealed class TestesDaJanela : IDisposable
+public sealed partial class TestesDaJanela : IDisposable
 {
     static readonly HeadlessUnitTestSession Sessao = HeadlessUnitTestSession.StartNew(typeof(Montagem));
     readonly Fabrica f = new();
@@ -78,6 +78,14 @@ public sealed class TestesDaJanela : IDisposable
     static List<string> Textos(Control c) => [.. c.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")];
     static Button Botao(Control c, string texto) => c.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == texto && b.IsEffectivelyVisible);
     static void Clicar(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+    [Fact]
+    public Task Os_dois_icones_vao_dentro_do_programa() => Sessao.Dispatch<bool>(() =>
+    {
+        Assert.NotNull(Aplicativo.Icone);
+        Assert.NotNull(Aplicativo.IconeDourado);
+        return Task.FromResult(true);
+    }, CancellationToken.None);
 
     [Fact]
     public Task Percorre_as_telas() => Sessao.Dispatch<bool>(async () =>
@@ -447,7 +455,7 @@ public sealed class TestesDaJanela : IDisposable
         var janela = new JanelaPrincipal(central);
         janela.Show();
         await Esperar(janela, () => janela.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Fixar"));
-        var nota = janela.GetVisualDescendants().OfType<TextBox>().Single();
+        var nota = janela.GetVisualDescendants().OfType<TextBox>().Single(t => Avalonia.Automation.AutomationProperties.GetName(t) == "Nota da cópia");
         await Apertar(janela, nota);
         nota.Text = "antes da ponte";
         await Apertar(janela, Botao(janela, "Fixar"));   // sair do campo grava a nota; o clique não pode se perder
@@ -479,8 +487,9 @@ public sealed class TestesDaJanela : IDisposable
         Assert.Equal(5, central.Ajustes.DiasGuardados);
         Fotografar(janela, "limite");
         Clicar(Botao(janela, "Cancelar"));
-        await Task.Delay(100);
-        Assert.Equal((5, 5.0), (central.Ajustes.DiasGuardados, Campo().Valor));
+        // A tela é refeita ao cancelar: espera o campo novo ficar pronto, por mais ocupado que o computador esteja
+        await Esperar(janela, () => !Pergunta("2 cópias vão ser apagadas") && Campo().Valor == 5 && Campo().GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible));
+        Assert.Equal(5, central.Ajustes.DiasGuardados);
 
         // Aceitar grava, mas não apaga na hora
         for (var i = 0; i < 2; i++) await Apertar(janela, Botao(Campo(), "−"));
@@ -497,8 +506,7 @@ public sealed class TestesDaJanela : IDisposable
         Tempo().IsChecked = true;
         await Esperar(janela, () => Pergunta("1 cópia vai ser apagada"));
         Clicar(Botao(janela, "Cancelar"));
-        await Task.Delay(100);
-        Assert.False(Tempo().IsChecked);
+        await Esperar(janela, () => !Pergunta("1 cópia vai ser apagada") && Tempo().IsChecked == false);
         Tempo().IsChecked = true;
         await Esperar(janela, () => Pergunta("1 cópia vai ser apagada"));
         Clicar(Botao(janela, "Mudar o limite"));
@@ -540,6 +548,107 @@ public sealed class TestesDaJanela : IDisposable
         Fotografar(aviso, "aviso");   // sem espera: o aviso comum se fecha em 7 s, e com o PC ocupado uma espera curta passa disso
         aviso.Close();
         return true;   // sem devolver algo, o Dispatch não esperaria o teste terminar
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Conferir_marca_a_copia_estragada() => Sessao.Dispatch<bool>(async () =>
+    {
+        var mundo = f.Mundo();
+        f.Copiar();
+        Fabrica.Envelhecer(f.Copias()[0], DateTime.Today.AddDays(-2).AddHours(19));
+        Fabrica.Jogar(mundo, 8);
+        f.Copiar();
+        var central = Central();
+        var avisos = new List<string>();
+        central.Avisou += (_, texto, importante) => { if (importante) lock (avisos) avisos.Add(texto); };
+        var janela = new JanelaPrincipal(central);
+        janela.Show();
+        await Esperar(janela, () => Textos(janela).Any(t => t.StartsWith("Hoje")));
+        Clicar(Botao(janela, "Conferir"));
+        await Esperar(janela, () => Textos(janela).Contains("A cópia está íntegra"));
+        Clicar(Botao(janela, "Entendi"));
+        await Esperar(janela, () => Textos(janela).Any(t => t.Contains("conferida hoje")) && Textos(janela).Any(t => t.Contains("chunks explorados")));   // o mapa já soltou o arquivo
+        Fotografar(janela, "conferida");
+
+        var arquivo = f.Copias()[0].Arquivo;
+        var dados = File.ReadAllBytes(arquivo);
+        for (var i = 0; i < 64; i++) dados[dados.Length / 2 + i] ^= 0x5A;
+        File.WriteAllBytes(arquivo, dados);
+        Clicar(Botao(janela, "Conferir"));
+        await Esperar(janela, () => Textos(janela).Contains("Esta cópia está estragada"));
+        Fotografar(janela, "estragada-aviso");
+        Clicar(Botao(janela, "Entendi"));
+        await Esperar(janela, () => Textos(janela).Contains("A última cópia estragou") && Textos(janela).Contains("Estragada"));
+        Fotografar(janela, "estragada");
+
+        // Pela ronda, um estrago novo vira um aviso importante, e o já conhecido não se repete
+        Acervo.AnotarConferencia(central.Ajustes, Deposito.Procurar(f.Destino, mundo)!, f.Copias()[0], "");
+        Fabrica.Envelhecer(f.Copias()[0], DateTime.Today.AddDays(-5));
+        var ronda = new Ronda(central.Dados, () => central.Ajustes, () => true, () => TimeSpan.FromHours(1), new Adiantado());
+        await Task.Run(() => central.Rondar(ronda));
+        Assert.Contains("continua valendo", Assert.Single(avisos));
+        janela.Close();
+        return true;
+    }, default);
+
+    // Um relógio em que o programa parece aberto há horas
+    sealed class Adiantado : TimeProvider
+    {
+        long _voltas;
+        public override long TimestampFrequency => 1;
+        public override long GetTimestamp() => _voltas += 7200;
+    }
+
+    [Fact]
+    public Task Reencontro_oferece_uma_vez_e_traz_tudo() => Sessao.Dispatch<bool>(async () =>
+    {
+        var perdido = f.Mundo("Ilha perdida");
+        f.Mundo();
+        f.Copiar();
+        var foto = Fabrica.Foto(perdido);
+        Directory.Delete(perdido, true);
+        var central = Central();
+        var janela = new JanelaPrincipal(central);
+        janela.Show();
+        await Esperar(janela, () => Textos(janela).Contains("Saiu do jogo, cópia guardada"));
+
+        // "Agora não" deixa tudo como está
+        var oferta = janela.OferecerReencontro();
+        await Esperar(janela, () => Textos(janela).Contains("Trazer seu mundo de volta?"));
+        Fotografar(janela, "reencontro");
+        Clicar(Botao(janela, "Agora não"));
+        await oferta;
+        Assert.False(Directory.Exists(perdido));
+
+        oferta = janela.OferecerReencontro();
+        await Esperar(janela, () => Textos(janela).Contains("Trazer seu mundo de volta?"));
+        Clicar(Botao(janela, "Trazer de volta"));
+        await Esperar(janela, () => Textos(janela).Contains("De volta na pasta do jogo: Ilha perdida."));
+        Clicar(Botao(janela, "Entendi"));
+        await oferta;
+        Assert.Equal(foto, Fabrica.Foto(perdido));
+
+        // Nada falta: nenhuma pergunta
+        await janela.OferecerReencontro();
+        Assert.DoesNotContain("Trazer seu mundo de volta?", Textos(janela));
+
+        // Cópias de outro usuário do Windows, com um mundo de mesmo nome aqui: pede outro nome e não troca nada
+        central.Ajustes.Perfil = f.Raiz;
+        File.WriteAllText(Path.Combine(f.Destino, "Ilha perdida", "origem.json"), System.Text.Json.JsonSerializer.Serialize(
+            new { origem = @"C:\Users\Estrato Antigo\jogo\saves\Ilha perdida", antigas = new[] { perdido } }));
+        await janela.Atualizar();
+        var linha = janela.GetVisualDescendants().OfType<RadioButton>().First(b => b.Tag as string == @"C:\Users\Estrato Antigo\jogo\saves\Ilha perdida");
+        linha.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Esperar(janela, () => janela.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Trazer o mundo de volta"));
+        Clicar(Botao(janela, "Trazer o mundo de volta"));
+        await Esperar(janela, () => Textos(janela).Contains("Que nome dar ao novo mundo?"));
+        Fotografar(janela, "reencontro-ocupado");
+        Clicar(Botao(janela, "Criar mundo"));
+        await Esperar(janela, () => Textos(janela).Contains("Mundo criado"));
+        Assert.Equal(foto, Fabrica.Foto(perdido));
+        Assert.Contains(central.Ajustes.MundosFora, m => m.StartsWith(perdido + " (cópia de"));
+        janela.Close();
+        return true;
     }, CancellationToken.None);
 
     [Fact]

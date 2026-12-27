@@ -137,4 +137,35 @@ public sealed class TestesDaLimpeza : IDisposable
         var opcoes = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
         Assert.Contains(Directory.EnumerateFiles(lixeira, "$R*.zip", opcoes), a => new FileInfo(a).Length < 1000 && File.ReadAllText(a) == "conteúdo " + f.Raiz);
     }
+
+    [Fact]
+    public void Dias_ja_guardados_saem_so_dos_nomes_e_ignoram_as_fixadas()
+    {
+        var nuvem = Path.Combine(f.Raiz, "nuvem");
+        MundoComCopias("Consolidado", 1, 2, 3, 4, 5);
+        Deposito.Procurar(f.Destino, Path.Combine(f.Saves, "Consolidado"))!.Fixar(f.Copias()[4], true);
+        Directory.Move(f.Destino, nuvem);
+        // Na nuvem o arquivo pode estar só na internet: contar não pode depender de abrir
+        foreach (var zip in Directory.GetFiles(nuvem, "*.zip", SearchOption.AllDirectories)) File.WriteAllBytes(zip, []);
+        Assert.Equal(4, Limpeza.DiasJaGuardados(nuvem));
+        Assert.Equal(0, Limpeza.DiasJaGuardados(""));
+    }
+
+    [Fact]
+    public void Pasta_duplicada_a_mao_nao_vira_a_oficial()
+    {
+        var mundo = MundoComCopias("Consolidado", 2, 3);
+        var oficial = Path.Combine(f.Destino, "Consolidado");
+        foreach (var nome in new[] { "A cópia do Consolidado", "Consolidado - Copia" })
+        {
+            var duplicata = Directory.CreateDirectory(Path.Combine(f.Destino, nome)).FullName;
+            foreach (var a in Directory.GetFiles(oficial)) File.Copy(a, Path.Combine(duplicata, Path.GetFileName(a)));
+        }
+        Fabrica.Jogar(mundo, 9);
+        f.Copiar();
+        Assert.Equal(oficial, Deposito.Procurar(f.Destino, mundo)!.Pasta);
+        Assert.Equal(3, Directory.GetFiles(oficial, "*.zip").Length);
+        Assert.Equal(3, Assert.Single(Acervo.Listar(f.Ajustes)).Copias.Count);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(f.Destino, "A cópia do Consolidado"), "*.zip").Length);
+    }
 }

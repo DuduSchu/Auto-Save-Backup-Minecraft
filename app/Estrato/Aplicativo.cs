@@ -27,6 +27,8 @@ public sealed class Aplicativo : Application
 
     public static WindowIcon Icone => new(AssetLoader.Open(new Uri("avares://Estrato/Icone.png")));
 
+    public static WindowIcon IconeDourado => new(AssetLoader.Open(new Uri("avares://Estrato/IconeDourado.png")));
+
     public override void Initialize()
     {
         CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentCulture = Brasil;
@@ -86,11 +88,14 @@ public sealed class Aplicativo : Application
     void CriarBandeja(Central central)
     {
         NativeMenuItem Item(string texto, Action acao) { var i = new NativeMenuItem(texto); i.Click += (_, _) => acao(); return i; }
+        var situacao = new NativeMenuItem("Estrato") { IsEnabled = false };
         var bandeja = new TrayIcon
         {
             Icon = Icone, ToolTipText = "Estrato",
             Menu =
             [
+                situacao,
+                new NativeMenuItemSeparator(),
                 Item("Abrir o Estrato", Mostrar),
                 Item("Copiar todos os mundos agora", async () =>
                 {
@@ -110,6 +115,13 @@ public sealed class Aplicativo : Application
         };
         bandeja.Clicked += (_, _) => Mostrar();
         TrayIcon.SetIcons(this, [bandeja]);
+        var (cobre, ouro, dourado) = (Icone, IconeDourado, false);
+        new SinalDaBandeja(central, (falta, texto) => Dispatcher.UIThread.Post(() =>
+        {
+            if (falta != dourado) bandeja.Icon = (dourado = falta) ? ouro : cobre;
+            bandeja.ToolTipText = texto;
+            situacao.Header = texto.Replace("_", "__");   // um "_" sozinho viraria tecla de atalho
+        })).Comecar();
     }
 
     public static string Resumir(List<Resultado> r)

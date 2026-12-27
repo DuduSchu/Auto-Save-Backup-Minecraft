@@ -20,6 +20,7 @@ public sealed class RegraDaEspera(Deposito deposito, Ajustes ajustes)
         if (motivo == Motivo.Manual) return null;
         var boa = copias.FirstOrDefault(c => c.Boa);
         if (boa is null) return null;   // sem nenhuma cópia boa, sempre copia
+        if (copias[0].Estragada != "") return null;   // a mais nova estragou: a próxima ocupa o lugar dela, por menor que seja a sessão
 
         Espera espera;
         try { espera = JsonSerializer.Deserialize<Espera>(File.ReadAllText(Arquivo)) ?? new(); }

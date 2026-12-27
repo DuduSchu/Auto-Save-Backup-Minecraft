@@ -28,7 +28,7 @@ public static class Acervo
         var semDisco = ajustes.Destino != "" && !Discos.Ligado(ajustes.Destino);
         foreach (var m in Mundos.Listar(ajustes))
         {
-            var d = depositos.FirstOrDefault(d => Arquivos.MesmoCaminho(d.Origem, m.Pasta));
+            var d = Deposito.Do(depositos, m.Pasta);
             var copias = d?.Copias() ?? [];
             var fora = ajustes.EstaFora(m.Pasta);
             itens.Add(new(m.Nome, m.Pasta, fora ? Protecoes.Fora : copias.Count > 0 ? Protecoes.Protegido : semDisco ? Protecoes.SemDisco : Protecoes.SemCopia,
@@ -59,6 +59,14 @@ public static class Acervo
         if (nota is not null) deposito.Anotar(copia.Nome, nota);
         if (fixar is { } f) deposito.Fixar(copia, f);
         ListaDeCopias.Atualizar(ajustes);
+    }
+
+    /// <summary>Guarda como a cópia saiu da conferência. Problema vazio = íntegra.</summary>
+    public static void AnotarConferencia(Ajustes ajustes, Deposito deposito, Copia copia, string problema, DateTime? quando = null)
+    {
+        using var trava = Trava.Pegar(ajustes.Destino);
+        deposito.AnotarConferencia(copia.Nome, problema, quando ?? DateTime.Now);
+        if (problema != copia.Estragada) ListaDeCopias.Atualizar(ajustes);
     }
 
     /// <summary>Manda uma cópia para a Lixeira. A da nuvem, se houver, continua lá.</summary>

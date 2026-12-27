@@ -21,6 +21,7 @@
   <ItemGroup>
     <AvaloniaResource Include="Fontes/*.ttf" />
     <AvaloniaResource Include="Icone.png" />
+    <AvaloniaResource Include="IconeDourado.png" />
     <PackageReference Include="Avalonia" Version="12.2.2" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
