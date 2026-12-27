@@ -46,7 +46,7 @@ public sealed class Vigia
     public Estado Estado { get; private set; } = Estado.Vigiando;
     /// <summary>A pessoa pediu para não esperar o launcher desta vez.</summary>
     public bool IgnorarLauncher { get; set; }
-    public event Action<string>? Avisou;
+    public event Action<string>? Avisou, Falhou;
 
     public Vigia(ISonda sonda, Func<Ajustes> ajustes, Func<Motivo, double, string, List<Resultado>> copiar, string pastaDeDados,
         TimeProvider? tempo = null, Func<Ajustes, string>? retratar = null)
@@ -80,7 +80,7 @@ public sealed class Vigia
         try { Pensar(); }
         catch (Exception e)
         {
-            Avisar($"Erro inesperado na cópia automática; ela continua ligada. {e.Message}");
+            Falhou?.Invoke($"Erro inesperado na cópia automática. Ela continua ligada e vai tentar de novo. {e.Message}");
             _proxima = _tempo.GetUtcNow() + Pausa;
         }
     }

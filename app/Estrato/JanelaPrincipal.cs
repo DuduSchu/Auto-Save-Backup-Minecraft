@@ -141,6 +141,8 @@ public sealed class JanelaPrincipal : Window
         }
         if (_onde != "mundo") return;
         if (itens.FirstOrDefault(i => i.Pasta == _escolhido) is { } atual) MostrarMundo(atual);
+        else if (!Discos.Ligado(_central.Ajustes.Destino))
+            _tela.Content = Vazio("O disco das cópias está desligado", $"Não há mundos no jogo, e as cópias ficam em {_central.Ajustes.Destino}. Conecte o disco para vê-las aqui.");
         else _tela.Content = Vazio("Nenhum mundo por aqui ainda", "Crie um mundo no Minecraft ou, em Ajustes, ligue a pasta de outro launcher.",
             Botao("Abrir ajustes", () => Ir("ajustes")));
     }

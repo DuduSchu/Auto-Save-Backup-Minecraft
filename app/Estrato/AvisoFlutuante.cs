@@ -12,6 +12,7 @@ namespace Estrato;
 public sealed class AvisoFlutuante : Window
 {
     static readonly List<AvisoFlutuante> s_abertos = [];   // o mais antigo fica embaixo, no canto
+    const int MaximoDeImportantes = 4;   // mais que isso não cabe em uma tela pequena; os outros continuam no Diário
     readonly bool _importante;
     readonly string _texto;
 
@@ -53,10 +54,14 @@ public sealed class AvisoFlutuante : Window
         }
     }
 
+    /// <summary>O problema passou: o aviso com este título não pode continuar na tela.</summary>
+    public static void Fechar(string titulo) { foreach (var a in s_abertos.Where(a => a.Title == titulo).ToList()) a.Close(); }
+
     /// <summary>Um aviso comum dá lugar ao próximo. Um importante fica até a pessoa fechar, e os outros aparecem acima dele.</summary>
     public static AvisoFlutuante Mostrar(string titulo, string texto, bool importante, Action aoClicar)
     {
         foreach (var a in s_abertos.Where(a => !a._importante || a.Title == titulo && a._texto == texto).ToList()) a.Close();
+        if (importante) foreach (var a in s_abertos.Where(a => a._importante).SkipLast(MaximoDeImportantes - 1).ToList()) a.Close();
         var novo = new AvisoFlutuante(titulo, texto, importante, aoClicar);
         s_abertos.Add(novo);
         novo.Show();

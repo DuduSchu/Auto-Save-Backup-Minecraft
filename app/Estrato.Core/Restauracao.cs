@@ -56,6 +56,8 @@ public sealed class Restauracao(Func<bool> jogoAberto)
             Mover(preparo, mundo);
             terminou = true;
             try { File.Delete(Path.Combine(trabalho, Diario)); } catch (IOException) { }   // a próxima execução limpa
+            try { Deposito.Procurar(ajustes.Destino, mundo)?.AnotarVolta(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // o mundo já voltou; sem a anotação, só pode sobrar um aviso
             return havia ? guardado : null;
         }
         finally
@@ -160,26 +162,24 @@ public sealed class Restauracao(Func<bool> jogoAberto)
         finally { Desfazer(trabalho); }   // se parou no meio, recoloca o mundo atual; se deu certo, só limpa a anotação
     }
 
-    /// <summary>
-    /// Se uma troca parou no meio (queda de luz), recoloca o mundo. Responde quais voltaram.
-    /// Também tira as extrações que ficaram pela metade: vieram de uma cópia, que continua intacta.
-    /// </summary>
+    /// <summary>Se uma troca parou no meio (queda de luz), recoloca o mundo. Responde quais voltaram.</summary>
     public static List<string> DesfazerPendencias(Ajustes ajustes)
     {
         var devolvidos = new List<string>();
-        foreach (var saves in ajustes.PastasDeMundos(todas: true).Select(s => Arquivos.CaminhoReal(s)).Distinct())
-        {
+        foreach (var saves in Saves(ajustes))
             if (Desfazer(Trabalho(saves)) is { } nome) devolvidos.Add(nome);
-            LimparPreparos(Trabalho(saves));
-        }
         return devolvidos;
     }
 
-    // Só as do próprio programa, pelo nome e pela data, e com mais de um dia: nenhuma extração demora tanto
-    static void LimparPreparos(string trabalho)
+    static IEnumerable<string> Saves(Ajustes ajustes) => ajustes.PastasDeMundos(todas: true).Select(s => Arquivos.CaminhoReal(s)).Distinct();
+
+    /// <summary>
+    /// Tira as extrações que uma queda de luz deixou pela metade: vieram de uma cópia, que continua intacta.
+    /// Só as do próprio programa, pelo nome e pela data, e com mais de um dia, porque nenhuma extração demora tanto.
+    /// </summary>
+    public static void LimparPreparos(Ajustes ajustes)
     {
-        if (!Directory.Exists(trabalho)) return;
-        foreach (var pasta in Directory.GetDirectories(trabalho, Preparando + "*"))
+        foreach (var pasta in Saves(ajustes).Select(Trabalho).Where(Directory.Exists).SelectMany(t => Directory.GetDirectories(t, Preparando + "*")))
             if (DateTime.TryParseExact(Path.GetFileName(pasta)[Preparando.Length..], DataLonga, null, System.Globalization.DateTimeStyles.None, out var d) && (DateTime.Now - d).TotalDays > 1)
                 try { Directory.Delete(pasta, true); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // fica para a próxima vez

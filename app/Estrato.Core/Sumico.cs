@@ -11,29 +11,38 @@ public static class Sumico
     const int MinimoDeChunks = 200;       // menos que isso pode ser só limpeza de quem mexe no mundo
     const double MinimoDaParte = .10;
 
-    /// <summary>A nota para a última cópia boa e o aviso para a pessoa; nada se está tudo normal.</summary>
-    public static (string Nota, string Aviso)? Procurar(string mundo, Copia boa, string nova)
+    /// <summary>
+    /// Compara a cópia nova com a última boa e devolve qual fixar, com a nota e o aviso; nada se está tudo normal.
+    /// Se a última não pode ser lida, tenta com a anterior a ela.
+    /// </summary>
+    /// <param name="boas">Da mais nova para a mais antiga.</param>
+    /// <param name="voltou">Quando a pessoa voltou para uma cópia pela última vez.</param>
+    public static (Copia Fixar, string Nota, string Aviso)? Procurar(IReadOnlyList<Copia> boas, string nova, DateTime? voltou)
     {
-        try
-        {
-            using (ZipArchive antes = FormatoDaCopia.Abrir(boa.Arquivo), agora = FormatoDaCopia.Abrir(nova))
-                if (Semente(antes, boa.Manifesto.mundo) is { } a && Semente(agora, FormatoDaCopia.LerManifesto(agora).mundo) is { } b && a != b)
-                    return ("Última cópia do mundo que ficava nesta pasta", "Esta pasta agora tem outro mundo, com outra semente.");
+        foreach (var boa in boas)
+            try { return Comparar(boa, nova, voltou) is var (nota, aviso) ? (boa, nota, aviso) : null; }
+            catch (Exception e) when (Falha.Prevista(e) || e is InvalidDataException) { }   // tenta com a anterior
+        // Não saber não é o mesmo que estar tudo bem: a limpeza não pode apagar a que talvez seja a única inteira
+        return boas.Count == 0 ? null : (boas[0], "Fixada porque não pôde ser comparada com o mundo",
+            "Não consegui abrir a última cópia boa para comparar com o mundo. No Estrato, use Conferir para saber se ela está inteira.");
+    }
 
-            // Depois de voltar para uma cópia antiga, é normal haver menos terreno
-            if (Restauracao.UltimoGuardado(mundo) is { } troca && troca.Quando > boa.Data) return null;
-            int havia = 0, sumiram = 0;
-            foreach (var d in Enum.GetValues<Dimensao>())
-            {
-                var velho = Mapa.DaCopia(boa.Arquivo, d);
-                havia += velho.Chunks;
-                sumiram += Mapa.Sumidos(Mapa.DaCopia(nova, d), velho);
-            }
-            return sumiram < MinimoDeChunks || sumiram < havia * MinimoDaParte ? null
-                : ("Última cópia boa antes de o terreno encolher", $"O terreno encolheu: dos {havia:N0} chunks que existiam na última cópia, {sumiram:N0} sumiram.");
+    static (string Nota, string Aviso)? Comparar(Copia boa, string nova, DateTime? voltou)
+    {
+        using (ZipArchive antes = FormatoDaCopia.Abrir(boa.Arquivo), agora = FormatoDaCopia.Abrir(nova))
+            if (Semente(antes, boa.Manifesto.mundo) is { } a && Semente(agora, FormatoDaCopia.LerManifesto(agora).mundo) is { } b && a != b)
+                return ("Última cópia do mundo que ficava nesta pasta", "Esta pasta agora tem outro mundo, com outra semente.");
+
+        if (voltou > boa.Data) return null;   // depois de voltar para uma cópia antiga, é normal haver menos terreno
+        int havia = 0, sumiram = 0;
+        foreach (var d in Enum.GetValues<Dimensao>())
+        {
+            var velho = Mapa.DaCopia(boa.Arquivo, d);
+            havia += velho.Chunks;
+            sumiram += Mapa.Sumidos(Mapa.DaCopia(nova, d), velho);
         }
-        // Se a cópia anterior não pode ser lida, não há com o que comparar
-        catch (Exception e) when (Falha.Prevista(e) || e is InvalidDataException) { return null; }
+        return sumiram < MinimoDeChunks || sumiram < havia * MinimoDaParte ? null
+            : ("Última cópia boa antes de o terreno encolher", $"O terreno encolheu: dos {havia:N0} chunks que existiam na última cópia, {sumiram:N0} sumiram.");
     }
 
     // A semente muda de lugar conforme a versão: level.dat até o 1.21, arquivo próprio a partir do 26.1

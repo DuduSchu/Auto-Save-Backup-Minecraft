@@ -43,9 +43,15 @@ public static class Mundos
     /// Este mundo deveria estar protegido, mas perdeu o level.dat? O jogo o tira da lista, como se não existisse,
     /// e a cópia automática não o encontra. Só vale perguntar de um mundo que já teve cópia.
     /// </summary>
-    public static bool PerdeuOLevel(Ajustes ajustes, string pasta) =>
-        Directory.Exists(pasta) && !TemLevel(pasta) && Directory.EnumerateFileSystemEntries(pasta).Any() && !ajustes.EstaFora(pasta)
-        && ajustes.PastasDeMundos().Any(s => Arquivos.MesmoCaminho(Arquivos.CaminhoReal(s), Path.GetDirectoryName(pasta)!));
+    public static bool PerdeuOLevel(Ajustes ajustes, string pasta)
+    {
+        try
+        {
+            return Directory.Exists(pasta) && !TemLevel(pasta) && Directory.EnumerateFileSystemEntries(pasta).Any() && !ajustes.EstaFora(pasta)
+                && ajustes.PastasDeMundos().Any(s => Arquivos.MesmoCaminho(Arquivos.CaminhoReal(s), Path.GetDirectoryName(pasta)!));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }   // sem permissão para olhar, não dá para acusar
+    }
 
     /// <summary>
     /// O Minecraft Java trava o session.lock enquanto o mundo está aberto.

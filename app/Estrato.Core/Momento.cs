@@ -3,24 +3,39 @@ using System.Text.Json;
 
 namespace Estrato.Core;
 
+/// <summary>O que o jogo anotou sobre um jogador. As conquistas são nulas se não deu para ler.</summary>
+public sealed record Jogador(string Id, long Ticks, long Mortes, IReadOnlySet<string>? Conquistas);
+
 /// <summary>
-/// Até onde a pessoa chegou no mundo: tempo de jogo, mortes e conquistas. Vem dos arquivos que o próprio
-/// jogo grava, e por isso existe também nas cópias já feitas. Com vários jogadores, vale o que jogou mais.
+/// Até onde se chegou no mundo: tempo de jogo, mortes e conquistas. Vem dos arquivos que o próprio jogo grava,
+/// e por isso existe também nas cópias já feitas.
 /// </summary>
-/// <param name="Conquistas">Nulo se não deu para ler.</param>
-public sealed record Momento(string Jogador, long Ticks, long Mortes, IReadOnlySet<string>? Conquistas)
+public sealed class Momento(IReadOnlyList<Jogador> jogadores)
 {
     public const int TicksPorSegundo = 20;
 
-    public double Horas => Ticks / (3600.0 * TicksPorSegundo);
+    public IReadOnlyList<Jogador> Jogadores => jogadores;
+    /// <summary>As horas de quem jogou mais.</summary>
+    public double Horas => jogadores.Max(j => j.Ticks) / (3600.0 * TicksPorSegundo);
 
-    /// <summary>O que aconteceu desde o outro momento. Nulo se não dá para comparar: outro jogador, ou um mundo que voltou no tempo.</summary>
+    /// <summary>
+    /// O que aconteceu desde o outro momento, contado por quem mais jogou nesse intervalo. Nulo se não dá para
+    /// comparar: nenhum jogador em comum, ou um mundo que voltou no tempo.
+    /// </summary>
     public Passagem? Desde(Momento? antes)
     {
-        if (antes is null || antes.Jogador != Jogador || Ticks < antes.Ticks) return null;
-        var novas = Conquistas is null || antes.Conquistas is null ? [] : Conquistas.Except(antes.Conquistas).ToList();
-        return new(TimeSpan.FromSeconds((Ticks - antes.Ticks) / (double)TicksPorSegundo), Math.Max(0, Mortes - antes.Mortes), novas);
+        if (antes is null || !jogadores.Any(j => antes.Jogadores.Any(a => a.Id == j.Id))) return null;
+        var pares = jogadores.Select(j => (Agora: j, Antes: antes.Jogadores.FirstOrDefault(a => a.Id == j.Id) ?? new(j.Id, 0, 0, new HashSet<string>()))).ToList();
+        if (pares.Any(p => p.Agora.Ticks < p.Antes.Ticks)) return null;
+        var (agora, velho) = pares.MaxBy(p => p.Agora.Ticks - p.Antes.Ticks);
+        var novas = agora.Conquistas is null || velho.Conquistas is null ? [] : agora.Conquistas.Except(velho.Conquistas).ToList();
+        return new(TimeSpan.FromSeconds((agora.Ticks - velho.Ticks) / (double)TicksPorSegundo), Math.Max(0, agora.Mortes - velho.Mortes), novas);
     }
+
+    // Dois momentos são iguais se contam o mesmo. A janela também compara este texto, para saber se precisa se redesenhar.
+    public override bool Equals(object? outro) => outro is Momento m && m.ToString() == ToString();
+    public override int GetHashCode() => ToString().GetHashCode();
+    public override string ToString() => string.Join(' ', jogadores.Select(j => $"{j.Id}:{j.Ticks}:{j.Mortes}"));
 
     // ---------- Leitura ----------
 
@@ -38,17 +53,20 @@ public sealed record Momento(string Jogador, long Ticks, long Mortes, IReadOnlyS
     // Só enfeita a tela: qualquer tropeço devolve nada, e nunca impede de usar o mundo ou a cópia
     static Momento? Ler(Func<string, IEnumerable<string>> listar, Func<string, Stream?> abrir)
     {
-        Momento? maior = null;
-        var onde = "";
+        var achados = new Dictionary<string, Jogador>();
         try
         {
             foreach (var raiz in Raizes)
                 foreach (var nome in listar(raiz + "stats/").ToList())
-                    if (Abrir(abrir, $"{raiz}stats/{nome}", Contagens) is var (ticks, mortes) && ticks > (maior?.Ticks ?? 0))
-                        (maior, onde) = (new(Path.GetFileNameWithoutExtension(nome), ticks, mortes, null), $"{raiz}advancements/{nome}");
-            return maior is null ? null : maior with { Conquistas = Abrir(abrir, onde, Concluidas) };
+                {
+                    var (ticks, mortes) = Abrir(abrir, $"{raiz}stats/{nome}", Contagens);
+                    var id = Path.GetFileNameWithoutExtension(nome);
+                    if (ticks > (achados.GetValueOrDefault(id)?.Ticks ?? 0))
+                        achados[id] = new(id, ticks, mortes, Abrir(abrir, $"{raiz}advancements/{nome}", Concluidas));
+                }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return maior; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return achados.Count == 0 ? null : new([.. achados.Values]);
     }
 
     static T? Abrir<T>(Func<string, Stream?> abrir, string caminho, Func<JsonElement, T> ler)
@@ -63,10 +81,12 @@ public sealed record Momento(string Jogador, long Ticks, long Mortes, IReadOnlyS
         catch (Exception e) when (e is IOException or InvalidDataException or JsonException or InvalidOperationException or UnauthorizedAccessException) { return default; }
     }
 
+    const long Absurdo = 1_000_000_000_000;   // mais de mil anos de jogo: arquivo estragado
+
     static (long Ticks, long Mortes) Contagens(JsonElement raiz)
     {
         if (!raiz.TryGetProperty("stats", out var s) || !s.TryGetProperty("minecraft:custom", out var c)) return default;
-        long Numero(string nome) => c.TryGetProperty(nome, out var v) && v.TryGetInt64(out var n) ? n : 0;
+        long Numero(string nome) => c.TryGetProperty(nome, out var v) && v.TryGetInt64(out var n) && n is > 0 and < Absurdo ? n : 0;
         return (Math.Max(Numero("minecraft:play_time"), Numero("minecraft:play_one_minute")), Numero("minecraft:deaths"));   // o nome mudou no 1.17
     }
 

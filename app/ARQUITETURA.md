@@ -45,12 +45,13 @@ Vigia            percebe que o jogo e o launcher fecharam
 | Quais mundos e pastas entram | `Ajustes` (`EstaFora`, `PastasDeMundos`, `Destinos`) |
 | Quando pular uma cópia automática | `RegraDaEspera` |
 | Quais cópias antigas saem | `Limpeza` |
-| Quando o mundo encolheu ou foi trocado | `Sumico` |
+| Quando o mundo encolheu ou foi trocado | `Sumico`, que perdoa quem acabou de voltar no tempo (`Deposito.Voltou`) |
 | O que as camadas contam sobre o jogo | `Momento` e `Passagem` |
 | Como uma cópia nova é gravada com segurança | `Deposito.Guardar` |
 | O que há dentro do zip | `FormatoDaCopia` |
 | Disco desligado ou sem espaço | `Discos` |
 | A lista de mundos, fixar, anotar e excluir | `Acervo` |
+| Quando um aviso aparece, se repete ou some | `Central` (`AvisarFalha`, `Resolver`, `ContarDaNuvem`) |
 | Quais erros são normais e viram mensagem | `Falha.Prevista` |
 
 ## O que não pode mudar

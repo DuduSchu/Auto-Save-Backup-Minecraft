@@ -53,6 +53,7 @@ public sealed class Aplicativo : Application
                 central.Diario.Anotar(Diario.Tipo.Erro, $"Erro inesperado na janela; a cópia automática continua ligada. {e.Exception.Message}");
             };
             central.Avisou += (titulo, texto, importante) => Dispatcher.UIThread.Post(() => AvisoFlutuante.Mostrar(titulo, texto, importante, Mostrar));
+            central.Resolveu += titulo => Dispatcher.UIThread.Post(() => AvisoFlutuante.Fechar(titulo));
             CriarBandeja(central);
             s_unica?.Escutar(() => Dispatcher.UIThread.Post(Mostrar), () => Dispatcher.UIThread.Post(() => _ = Sair(central)));
             if (!s_escondido || !central.Ajustes.Configurado) Mostrar();
@@ -97,7 +98,7 @@ public sealed class Aplicativo : Application
                     {
                         var r = await central.Copiar(Motivo.Manual);
                         var (falhou, semNuvem) = (r.Any(x => x.Situacao == Situacao.Falhou), r.Any(x => x.FalhaExtra != ""));
-                        AvisoFlutuante.Mostrar(falhou ? "Algum mundo ficou sem cópia" : semNuvem ? "A nuvem ficou sem a cópia" : "Cópias em dia",
+                        AvisoFlutuante.Mostrar(r.Count == 0 ? "Nenhum mundo para copiar" : falhou ? "Algum mundo ficou sem cópia" : semNuvem ? "A nuvem ficou sem a cópia" : "Cópias em dia",
                             Resumir(r), falhou || semNuvem, Mostrar);
                     }
                     catch (OperationCanceledException) { }
@@ -113,6 +114,7 @@ public sealed class Aplicativo : Application
 
     public static string Resumir(List<Resultado> r)
     {
+        if (r.Count == 0) return "Não achei nenhum mundo ligado em Ajustes. As cópias que você já tem continuam guardadas.";
         var falhou = r.FirstOrDefault(x => x.Situacao == Situacao.Falhou);
         if (falhou is not null) return $"{falhou.Mundo.Nome}: {falhou.Texto}";
         var n = r.Count(x => x.Situacao == Situacao.Copiou);

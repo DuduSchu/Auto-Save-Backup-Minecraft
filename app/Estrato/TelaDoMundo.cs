@@ -65,7 +65,10 @@ public sealed class TelaDoMundo : UserControl
         var copiar = Botao("Copiar agora", CopiarAgora, "copiar").Em(2);
         copiar.VerticalAlignment = VerticalAlignment.Top;
         copiar.IsVisible = _item.NoJogo;
-        return new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 18, Children = { figura, Coluna(2, Titulo(_item.Titulo, 34), problema == "" ? T(string.Join(", ", fatos), 15, Apagado) : T(problema, 15, Perigo)).Em(1), copiar } };
+        var desistir = Botao("Parar de proteger", PararDeProteger).Em(2);   // sem isto, o aviso voltaria sempre, porque o mundo não aparece em Ajustes
+        desistir.VerticalAlignment = VerticalAlignment.Top;
+        desistir.IsVisible = _item.Protecao == Protecoes.Quebrado;
+        return new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 18, Children = { figura, Coluna(2, Titulo(_item.Titulo, 34), problema == "" ? T(string.Join(", ", fatos), 15, Apagado) : T(problema, 15, Perigo)).Em(1), copiar, desistir } };
     }
 
     Control SemCopias()
@@ -73,10 +76,25 @@ public sealed class TelaDoMundo : UserControl
         var c = _item.Protecao == Protecoes.SemDisco
             ? Coluna(10, Titulo("O disco das cópias está desligado", 24),
                 T($"As cópias ficam em {_central.Ajustes.Destino}. Conecte o disco, ou abra o aplicativo da nuvem se for ela, para vê-las aqui.", 16, Apagado))
+            : _item.Protecao == Protecoes.Fora
+            ? Coluna(10, Titulo("Nenhuma camada ainda", 24),
+                T("Este mundo está fora da cópia automática. Para guardar uma cópia dele, clique em Copiar agora. Para copiar sempre, ligue-o em Ajustes.", 16, Apagado))
             : Coluna(10, Titulo("Nenhuma camada ainda", 24),
                 T("A primeira cópia deste mundo é feita quando você fechar o jogo e o launcher. Se preferir, faça agora. Ela será um arquivo .zip dentro de uma pasta com o nome do mundo.", 16, Apagado));
         (c.MaxWidth, c.HorizontalAlignment) = (520, HorizontalAlignment.Left);
         return c;
+    }
+
+    async Task PararDeProteger()
+    {
+        if (!await _janela.Perguntar("Parar de proteger este mundo?", "O Estrato deixa de avisar sobre ele. As cópias continuam guardadas, e você ainda pode voltar para uma delas. Se voltar, ligue o mundo de novo em Ajustes.", "Parar de proteger", "")) return;
+        await _janela.Tentar("Não consegui mudar", () =>
+        {
+            var novos = _central.Ajustes.Clonar();
+            novos.TirarDaProtecao(_item.Pasta);
+            _central.Salvar(novos);
+            return Task.CompletedTask;
+        });
     }
 
     async Task CopiarAgora() => await _janela.Tentar("A cópia não foi feita", async () =>
@@ -129,7 +147,7 @@ public sealed class TelaDoMundo : UserControl
         if (c.Problema != "") return ("Não pôde ser lida", Perigo);
         // Sem as estatísticas do jogo não há o que contar, e o tamanho fica no lugar
         var historia = Vivido(i) is { } v ? (v.Curta == "" ? "menos de 1 min" : v.Curta)
-            : c.Momento is { } m && Anterior(i) is null ? $"{m.Horas:N0} h de jogo até aqui"
+            : c.Momento is { } m && Anterior(i) is null ? (m.Horas < 1 ? "menos de 1 h de jogo até aqui" : $"{m.Horas:N0} h de jogo até aqui")
             : Arquivos.Tamanho(c.Tamanho);
         return c.Manifesto.suspeita ? ($"Suspeita, {historia}", Ouro) : c.Fixada ? ($"Fixada, {historia}", Ouro) : (historia, null);
     }

@@ -182,6 +182,19 @@ public sealed class Deposito
         Arquivos.GravarSeguro(ArquivoDasNotas, JsonSerializer.Serialize(notas, Arquivos.Json));
     }
 
+    string ArquivoDaVolta => Path.Combine(Pasta, "voltou.json");
+
+    /// <summary>Anota que a pessoa voltou para uma cópia agora: o mundo pode ter ficado menor, e isso não é um sumiço.</summary>
+    public void AnotarVolta() => Arquivos.GravarSeguro(ArquivoDaVolta, JsonSerializer.Serialize(DateTime.Now));
+
+    /// <summary>Quando a pessoa voltou para uma cópia pela última vez, também se foi pela ferramenta em PowerShell.</summary>
+    public DateTime? Voltou()
+    {
+        var pelaPasta = Restauracao.UltimoGuardado(Origem)?.Quando;
+        try { return JsonSerializer.Deserialize<DateTime>(File.ReadAllText(ArquivoDaVolta)) is var d && pelaPasta > d ? pelaPasta : d; }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return pelaPasta; }
+    }
+
     /// <summary>
     /// Fixar = mover para a subpasta "Fixadas", onde nenhuma limpeza chega,
     /// nem a deste programa nem a da ferramenta em PowerShell.

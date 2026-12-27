@@ -138,7 +138,7 @@ public sealed class Protecao(Ajustes ajustes)
         else if (novosDanos > 0)
             (nota, aviso) = ("Última cópia boa antes de o terreno aparecer danificado",
                 $"{novosDanos} {(novosDanos == 1 ? "pedaço" : "pedaços")} do terreno (chunks) não {(novosDanos == 1 ? "pode ser lido" : "podem ser lidos")} pelo jogo.");
-        else if (boa is not null && Sumico.Procurar(nova.origem, boa, arquivo) is { } sumico) (nota, aviso) = sumico;
+        else if (Sumico.Procurar([.. copias.Where(c => c.Boa)], arquivo, deposito.Voltou()) is { } sumico) (boa, nota, aviso) = sumico;
         else if (anterior != 0 && nova.versao_dos_dados > anterior)
             (nota, aviso, soVersao) = ($"Última cópia antes de atualizar para {nova.versao}",
                 $"O mundo foi atualizado de {boa!.Manifesto.versao} para {nova.versao}. A última cópia da versão anterior foi fixada.", true);
@@ -147,7 +147,7 @@ public sealed class Protecao(Ajustes ajustes)
         if (!boa.Fixada) deposito.Fixar(boa, true);
         if (boa.Nota == "") deposito.Anotar(boa.Nome, nota);
         return soVersao ? aviso
-            : $"{aviso} Fixei a última cópia boa, de {boa.Data:dd/MM 'às' HH:mm}, para você poder voltar a ela.";
+            : $"{aviso} Fixei a cópia de {boa.Data:dd/MM 'às' HH:mm}, para você poder voltar a ela.";
     }
 
     static string ResumoDe(Copia copia)
