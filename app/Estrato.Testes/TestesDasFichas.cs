@@ -157,6 +157,33 @@ public sealed class TestesDasFichas : IDisposable
     }
 
     [Fact]
+    public void Sem_saber_quais_estragaram_nem_o_tempo_apaga()
+    {
+        f.Ajustes.DiasDeIdade = 5;
+        Fabrica.Envelhecer(f.Copias()[0], DateTime.Now.AddDays(-20));
+        Fabrica.Jogar(mundo, 4);
+        f.Copiar();
+        var conferencias = Path.Combine(Pasta, "conferencias.json");
+        Bloquear(conferencias);
+        Assert.Empty(Limpeza.ApagarVencidas(f.Ajustes, DateTime.Now));
+        Soltar(conferencias);
+        Assert.Single(Limpeza.ApagarVencidas(f.Ajustes, DateTime.Now));
+    }
+
+    [Fact]
+    public void A_mais_nova_que_estragou_e_nem_abre_da_lugar_a_outra()
+    {
+        CopiaDeOntem();
+        Fabrica.Jogar(mundo, 3);
+        f.Copiar();
+        var c = f.Copias()[0];
+        Deposito.Procurar(f.Destino, mundo)!.AnotarConferencia(c.Nome, "estragou", DateTime.Now);
+        File.WriteAllText(c.Arquivo, "lixo");
+        Fabrica.Jogar(mundo, 4);
+        Assert.Equal(Situacao.Copiou, f.Copiar(Motivo.Fechamento, minutos: 1, sessao: "x")[0].Situacao);
+    }
+
+    [Fact]
     public void Nota_estragada_e_guardada_a_parte_e_a_nova_e_gravada()
     {
         var notas = Path.Combine(Pasta, "estrato.json");

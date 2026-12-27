@@ -148,6 +148,35 @@ public sealed class TestesDoEspelho : IDisposable
     }
 
     [Fact]
+    public void O_limite_de_dias_respeita_a_fixada_que_a_nuvem_nao_conseguiu_mover()
+    {
+        f.Ajustes.DiasNoExtra = 1;
+        var velha = Path.GetFileName(Copiar().Arquivo!);
+        // Algo no lugar dela impede a mudança para Fixadas
+        Directory.CreateDirectory(Path.Combine(Nuvem, "Consolidado", "Fixadas", velha));
+        Acervo.Marcar(f.Ajustes, Mundo, f.Copias()[0], fixar: true);
+        relogio.Andar(1);
+        var meio = Jogar(3);
+        relogio.Andar(1);
+        var nova = Jogar(4);
+        Assert.Equal(new[] { velha, nova }.Order(), Em(Nuvem));   // só a do meio, que não é fixada, saiu
+        Assert.DoesNotContain(meio, Em(Nuvem));
+    }
+
+    [Fact]
+    public void Sem_saber_quais_estragaram_nada_sai_da_nuvem()
+    {
+        f.Ajustes.DiasNoExtra = 1;
+        Copiar();
+        var conferencias = Path.Combine(f.Destino, "Consolidado", "conferencias.json");
+        File.Delete(conferencias);
+        Directory.CreateDirectory(conferencias);
+        relogio.Andar(1);
+        Jogar(3);
+        Assert.Equal(2, Em(Nuvem).Count);
+    }
+
+    [Fact]
     public void Excluir_a_mais_nova_daqui_nao_envia_uma_antiga()
     {
         Copiar();

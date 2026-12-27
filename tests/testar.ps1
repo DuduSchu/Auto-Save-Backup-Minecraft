@@ -232,7 +232,8 @@ Testar 'com o Estrato em uso, não apaga nenhuma cópia, nem no destino extra' {
     try {
         $env:LOCALAPPDATA = "$($c.Pasta)/local"
         [void][IO.Directory]::CreateDirectory("$env:LOCALAPPDATA/Estrato")
-        [IO.File]::WriteAllText("$env:LOCALAPPDATA/Estrato/ajustes.json", '{}')
+        $ajustes = @{ Destino = "$($c.Pasta)/copias"; DestinoExtra = $extra; CopiaAutomatica = $true }
+        [IO.File]::WriteAllText("$env:LOCALAPPDATA/Estrato/ajustes.json", ($ajustes | ConvertTo-Json))
         foreach ($dia in '01', '02') {
             [void](Copiar $c); Update-Mundo $c.Mundo
             foreach ($p in $c.Copias, "$extra/Mundo é [bom]") { Set-Data (Listar $p)[0] "2020-01-${dia}_10-00-00" }
@@ -245,6 +246,33 @@ Testar 'com o Estrato em uso, não apaga nenhuma cópia, nem no destino extra' {
     Update-Mundo $c.Mundo
     [void](Copiar $c)
     Confirmar ((Listar $c.Copias).Count -eq 1) 'sem o Estrato, vale o limite do config.ini'
+}
+
+Testar 'o Estrato só impede a limpeza da pasta de que ele cuida' {
+    $c = New-Cena 1
+    [void][IO.Directory]::CreateDirectory("$($c.Pasta)/copias/Mundo é [bom]")
+    $antes = $env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA = "$($c.Pasta)/local"
+        [void][IO.Directory]::CreateDirectory("$env:LOCALAPPDATA/Estrato")
+        [void][IO.Directory]::CreateDirectory("$env:LOCALAPPDATA/Programs/Estrato")
+        function Cuida($Ajustes) {
+            $texto = if ($Ajustes -is [string]) { $Ajustes } else { $Ajustes | ConvertTo-Json }
+            [IO.File]::WriteAllText("$env:LOCALAPPDATA/Estrato/ajustes.json", $texto)
+            Test-EstratoCuida $c.Copias
+        }
+        $copias = "$($c.Pasta)/copias"
+        Confirmar (Cuida @{ Destino = $copias; DestinoExtra = ''; CopiaAutomatica = $true }) 'é a pasta dele'
+        Confirmar (Cuida @{ Destino = "$($c.Pasta)/x"; DestinoExtra = $copias; CopiaAutomatica = $true }) 'é a da nuvem dele'
+        Confirmar (-not (Cuida @{ Destino = "$($c.Pasta)/cop"; DestinoExtra = ''; CopiaAutomatica = $true })) 'é outra pasta, de nome parecido'
+        Confirmar (Cuida '{ cortado') 'ajustes ilegíveis: não apaga'
+        Confirmar (Cuida '{}') 'ajustes incompletos: não apaga'
+        $desligado = @{ Destino = $copias; DestinoExtra = ''; CopiaAutomatica = $false }
+        Confirmar (-not (Cuida $desligado)) 'removido do Windows'
+        [IO.File]::WriteAllText("$env:LOCALAPPDATA/Programs/Estrato/Estrato.exe", 'x')
+        Confirmar (Cuida $desligado) 'só a cópia automática está desligada'
+    }
+    finally { $env:LOCALAPPDATA = $antes }
 }
 
 Testar 'cópia ao ligar o PC não apaga nem conta como boa' {

@@ -30,13 +30,19 @@ public sealed class Avisos(Diario diario)
     {
         foreach (var r in resultados) Contar(r, motivo);
         var emDia = resultados.Where(r => r.Situacao != Situacao.Falhou).Select(r => r.Mundo.Pasta).Append("").ToList();
-        // Um mundo que não está nesta rodada completa saiu do jogo ou da proteção: a falha dele não vai mais se resolver
+        // Sem nenhum mundo e sem nenhuma pasta de mundos (o disco do jogo saiu?), a rodada não provou nada: tudo continua como estava
+        if (resultados.Count == 0 && !ajustes.PastasDeMundos().Any()) return;
         Resolver(onde => emDia.Contains(onde, StringComparer.OrdinalIgnoreCase)
-            || completa && !resultados.Any(r => Arquivos.MesmoCaminho(r.Mundo.Pasta, onde)));
+            || completa && Saiu(ajustes, onde, resultados.Select(r => r.Mundo.Pasta)));
         if (completa && resultados.All(r => r.Situacao != Situacao.Falhou)) FecharRespostas();
         ContarDaNuvem(resultados, motivo, ajustes.DestinoExtra);
         if (completa) ProcurarQuebrados(ajustes);
     }
+
+    // Um mundo que saiu do jogo ou da proteção: a falha dele não vai mais se resolver. Se a pasta "saves" dele também
+    // sumiu, o disco pode só estar desligado, e a falha continua valendo.
+    static bool Saiu(Ajustes ajustes, string onde, IEnumerable<string> protegidos) => onde != ""
+        && (ajustes.EstaFora(onde) || Directory.Exists(Path.GetDirectoryName(onde)) && !protegidos.Any(p => Arquivos.MesmoCaminho(p, onde)));
 
     /// <summary>A rodada inteira não aconteceu.</summary>
     public void NaoTerminou(Exception e, Motivo motivo)
@@ -63,8 +69,8 @@ public sealed class Avisos(Diario diario)
         if (Falhas.Any(onde => onde != ""))
             try
             {
-                var protegidos = Mundos.Listar(ajustes).Where(m => !ajustes.EstaFora(m.Pasta)).ToList();
-                Resolver(onde => onde != "" && !protegidos.Any(m => Arquivos.MesmoCaminho(m.Pasta, onde)));
+                var protegidos = Mundos.Listar(ajustes).Where(m => !ajustes.EstaFora(m.Pasta)).Select(m => m.Pasta).ToList();
+                Resolver(onde => Saiu(ajustes, onde, protegidos));
             }
             catch (Exception e) when (Falha.Prevista(e)) { }   // não deu para olhar: a próxima cópia completa confere
         lock (_um)

@@ -49,6 +49,57 @@ public sealed class TestesDosAvisos : IDisposable
     }
 
     [Fact]
+    public void Disco_do_jogo_desligado_nao_fecha_nenhuma_falha()
+    {
+        var mundo = f.Mundo();
+        Rodada(Motivo.Fechamento, R(mundo, Situacao.Falhou));
+        a.NaoTerminou(new Falha("sem disco"), Motivo.Fechamento);
+        a.Responder(new Falha("sem disco"));
+        Directory.Move(f.Saves, f.Saves + "x");
+        Rodada(Motivo.Fechamento);
+        a.Conferir(f.Ajustes);
+        Assert.Equal(new[] { "", mundo }, a.Falhas.Order());
+        Assert.Empty(resolvidos);
+        // Com a pasta de volta e o mundo excluído de verdade, tudo se resolve
+        Directory.Move(f.Saves + "x", f.Saves);
+        Directory.Delete(mundo, true);
+        Rodada(Motivo.Fechamento);
+        Assert.Empty(a.Falhas);
+        Assert.Contains(Avisos.SemCopia, resolvidos);
+    }
+
+    [Fact]
+    public void Copiar_um_mundo_nao_fecha_a_resposta_sobre_todos()
+    {
+        var (um, dois) = (f.Mundo("Um"), f.Mundo("Dois"));
+        a.Responder([R(um, Situacao.Falhou), R(dois)]);
+        a.Terminou([R(dois)], Motivo.Manual, false, f.Ajustes);
+        Assert.DoesNotContain(Avisos.AlgumSemCopia, resolvidos);
+    }
+
+    [Fact]
+    public async Task O_programa_liga_a_copia_e_os_ajustes_aos_avisos()
+    {
+        var (um, dois) = (f.Mundo("Um"), f.Mundo("Dois"));
+        f.Copiar();
+        // Sem ler o endereço nem as cópias, não dá para saber de quem é a pasta: a cópia de Um falha
+        var pasta = Path.Combine(f.Destino, "Um");
+        File.WriteAllText(f.Copias("Um")[0].Arquivo, "lixo");
+        File.Delete(Path.Combine(pasta, "origem.json"));
+        Directory.CreateDirectory(Path.Combine(pasta, "origem.json"));
+        f.Ajustes.Configurado = true;
+        var dados = Path.Combine(f.Raiz, "dados");
+        f.Ajustes.Gravar(Path.Combine(dados, "ajustes.json"));
+        var central = new Central(dados);
+        await central.Copiar(Motivo.Fechamento);
+        Assert.Equal([um], central.Avisos.Falhas);
+        await central.Copiar(Motivo.Manual, soEste: dois);
+        Assert.Equal([um], central.Avisos.Falhas);
+        central.Mudar(x => x.TirarDaProtecao(um));
+        Assert.Empty(central.Avisos.Falhas);
+    }
+
+    [Fact]
     public void Deixar_de_usar_a_nuvem_fecha_o_aviso_dela()
     {
         var mundo = f.Mundo();
