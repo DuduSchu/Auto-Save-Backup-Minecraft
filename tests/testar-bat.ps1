@@ -12,7 +12,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:OS -ne 'Windows_NT') {
 
 $raiz = Split-Path $PSScriptRoot -Parent
 $base = Join-Path ([IO.Path]::GetTempPath()) "teste bat $([guid]::NewGuid().ToString('N'))"
-$pasta = "$base\Auto-Save-Backup-Minecraft-master"
+$pasta = "$base\Auto-Save-Backup-Minecraft-main"
 $mundo = "$base\saves\Mundão (teste)"
 $atalho = Join-Path ([Environment]::GetFolderPath('Startup')) 'Backup Minecraft - Monitor.lnk'
 $script:falhas = 0

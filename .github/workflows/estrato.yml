@@ -1,8 +1,8 @@
-# Compila e testa o Estrato no Windows. No master, publica a versão nova para baixar.
+# Compila e testa o Estrato no Windows. Na main, publica a versão nova para baixar.
 name: Estrato
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
 permissions:
   contents: read
@@ -24,12 +24,18 @@ jobs:
         run: dotnet publish app/Estrato -c Release -r win-x64 -o publicado
       - name: Usar o Estrato.exe de verdade
         shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # Começa pela última versão publicada, a que as pessoas têm, para testar também a atualização
+          # Começa pela última versão publicada com outro número, para testar também a atualização.
+          # Sem número novo, a última publicada é igual a esta e não haveria o que atualizar
+          $nova = 'v' + ([version](Get-Item publicado\Estrato.exe).VersionInfo.FileVersion).ToString(3)
+          $publicada = gh release list --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName' | Where-Object { $_ -ne $nova } | Select-Object -First 1
+          Write-Host "Atualização testada: de $publicada para $nova"
           $anterior = "$env:RUNNER_TEMP\anterior\Estrato.exe"
           [void](New-Item -ItemType Directory -Force (Split-Path $anterior))
-          $ProgressPreference = 'SilentlyContinue'
-          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/Estrato.exe" -OutFile $anterior -UseBasicParsing
+          gh release download $publicada --pattern Estrato.exe --output $anterior
+          if ($LASTEXITCODE -ne 0) { throw 'Não consegui baixar a versão publicada.' }
           ./app/testar-no-windows.ps1 -Programa "$PWD\publicado\Estrato.exe" -Anterior $anterior
       - uses: actions/upload-artifact@v7
         with:
@@ -38,7 +44,7 @@ jobs:
 
   publicar:
     needs: windows
-    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write   # só este passo pode criar a versão para baixar
