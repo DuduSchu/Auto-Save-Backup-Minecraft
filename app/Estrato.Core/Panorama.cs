@@ -40,8 +40,8 @@ public sealed record Panorama(IReadOnlyList<string> Faltas, DateTime? Ultima, bo
             if (falhouTudo) faltas.Add("A última cópia não foi feita.");
             Cada(falharam, n => $"A última cópia de {n} não foi feita.");
             if (!jogando) Cada(doJogo.Where(i => i.Protecao == Protecoes.SemCopia && !falharam.Contains(i)), n => $"{n} ainda não tem cópia.");
-            // Depois de uma queda de luz a cópia é suspeita por precaução. Não há o que fazer, então não é uma falta.
-            Cada(doJogo.Where(i => i.Copias.Count > 0 && !i.Copias[0].Boa && !PorPrecaucao(i.Copias[0])), n => $"A última cópia de {n} tem um problema.");
+            // Interrompida é suspeita só por precaução. Não há o que fazer, então não é uma falta.
+            Cada(doJogo.Where(i => i.Copias.Count > 0 && i.Copias[0].Condicao < Condicao.Interrompida), n => $"A última cópia de {n} tem um problema.");
             if (automatica && estado == Estado.TentandoDeNovo && !falhouTudo && falharam.Count == 0 && !naNuvem)
                 faltas.Add("A última tentativa não deu certo. Vou tentar de novo.");
         }
@@ -50,8 +50,6 @@ public sealed record Panorama(IReadOnlyList<string> Faltas, DateTime? Ultima, bo
 
         return new(faltas, doJogo.SelectMany(i => i.Copias).Select(c => (DateTime?)c.Data).Max(), jogando);
     }
-
-    static bool PorPrecaucao(Copia c) => c.Problema == "" && c.Estragada == "" && c.Manifesto.motivo == "inicializacao";
 
     static string Curto(string nome) => nome.Length <= 30 ? nome : nome[..29].TrimEnd() + "…";
 }

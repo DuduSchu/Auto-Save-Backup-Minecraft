@@ -19,7 +19,7 @@ public sealed class RegraDaEspera(Deposito deposito, Ajustes ajustes)
         if (motivo == Motivo.Manual) return null;
         var boa = copias.FirstOrDefault(c => c.Boa);
         if (boa is null) return null;   // sem nenhuma cópia boa, sempre copia
-        if (copias[0].Estragada != "") return null;   // a mais nova estragou: a próxima ocupa o lugar dela, por menor que seja a sessão
+        if (copias[0].Condicao == Condicao.Estragada) return null;   // a mais nova estragou: a próxima ocupa o lugar dela, por menor que seja a sessão
 
         var (leitura, anotada) = _ficha.Ler();
         if (leitura == Resposta.SemResposta) return null;   // sem saber o que já se somou, copia

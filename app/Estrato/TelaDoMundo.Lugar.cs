@@ -76,7 +76,7 @@ public sealed partial class TelaDoMundo
     string Resumir(ComparacaoDoLugar r, int naoLidas)
     {
         var outras = _item.Copias.Where(c => r.Copias.GetValueOrDefault(c.Arquivo) == VersaoDoLugar.Diferente).ToList();
-        var inteira = outras.FirstOrDefault(c => c.Estragada == "");   // não indica como caminho uma cópia que pode não abrir
+        var inteira = outras.FirstOrDefault(c => c.Legivel);   // não indica como caminho uma cópia que pode não abrir
         var texto = outras.Count switch
         {
             0 => "Nenhuma cópia tem outra versão deste lugar.",
@@ -99,7 +99,7 @@ public sealed partial class TelaDoMundo
             var (c, botao, camada, titulo, texto) = _faixas[i];
             var (legenda, cor) = Etiqueta(i);
             var apagar = false;
-            if (r is not null && c.Problema == "")
+            if (r is not null && c.Condicao != Condicao.Ilegivel)
             {
                 var versao = r.Copias.GetValueOrDefault(c.Arquivo, VersaoDoLugar.NaoLida);
                 var referencia = c.Arquivo == r.Referencia?.Arquivo;
@@ -111,8 +111,8 @@ public sealed partial class TelaDoMundo
                     _ => "não deu para comparar",
                 };
                 apagar = !referencia && versao is VersaoDoLugar.Igual or VersaoDoLugar.NaoExistia;
-                legenda = c.Estragada != "" ? $"Estragada, {aqui}" : c.Manifesto.suspeita ? $"Suspeita, {aqui}" : c.Fixada ? $"Fixada, {aqui}" : char.ToUpper(aqui[0], Aplicativo.Brasil) + aqui[1..];
-                cor = apagar && c.Estragada == "" ? null : cor ?? (versao == VersaoDoLugar.Diferente ? Cobre : null);
+                legenda = Rotulo(c) is var rotulo and not "" ? $"{rotulo}, {aqui}" : char.ToUpper(aqui[0], Aplicativo.Brasil) + aqui[1..];
+                cor = apagar && c.Legivel ? null : cor ?? (versao == VersaoDoLugar.Diferente ? Cobre : null);
             }
             (texto.Text, texto.Foreground) = (legenda, cor ?? Apagado);
             (camada.Opacity, titulo.Foreground) = apagar ? (.28, Apagado) : (1, Texto);

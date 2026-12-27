@@ -101,6 +101,7 @@ public sealed class Protecao(Ajustes ajustes, TimeProvider? tempo = null)
                     mundo = mundo.Nome, origem = mundo.Pasta, criado_em = DateTimeOffset.Now.ToString("o"),
                     motivo = motivo.ToString().ToLowerInvariant(),
                     suspeita = !levelBom || motivo == Motivo.Inicializacao || novosDanos > 0,
+                    suspeita_por = !levelBom || novosDanos > 0 ? Manifesto.PorDano : motivo == Motivo.Inicializacao ? Manifesto.PorInterrupcao : "",
                     versao = ficha.Versao, versao_dos_dados = ficha.VersaoDosDados, danos = danos,
                 };
             });

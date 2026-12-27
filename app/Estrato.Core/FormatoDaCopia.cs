@@ -23,6 +23,8 @@ public sealed record Manifesto
     public string versao { get; init; } = "";
     public long versao_dos_dados { get; init; }
     public int? danos { get; init; }                  // chunks que o jogo não conseguiria ler
+    public string suspeita_por { get; init; } = "";   // um dos dois abaixo; vazio se não é suspeita ou se a cópia é antiga
+    public const string PorDano = "dano", PorInterrupcao = "interrupcao";
 }
 
 /// <summary>

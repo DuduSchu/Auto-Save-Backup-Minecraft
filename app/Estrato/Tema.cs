@@ -44,6 +44,9 @@ public static class Tema
     public static Color Tom(Color c, double f) =>
         Color.FromRgb((byte)Math.Clamp(c.R * f, 0, 255), (byte)Math.Clamp(c.G * f, 0, 255), (byte)Math.Clamp(c.B * f, 0, 255));
 
+    /// <summary>A cor do estado da cópia; nada se ela está boa.</summary>
+    public static IBrush? CorDa(Copia c) => c.Condicao switch { Condicao.Ilegivel or Condicao.Estragada => Perigo, Condicao.Boa => null, _ => Ouro };
+
     // ---------- Peças ----------
 
     public static TextBlock T(string texto, double tamanho = 15, IBrush? cor = null, bool forte = false) => new()

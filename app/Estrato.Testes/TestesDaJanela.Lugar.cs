@@ -61,7 +61,7 @@ public sealed partial class TestesDaJanela
         await Esperar(janela, () => Textos(janela).Any(t => t.Contains("mudaram desde esta cópia")));
         Assert.Equal(marca, mapa.Marca);
         await central.Marcar(new ItemDaLista("Consolidado", mundo, Protecoes.Protegido, new(), [], true), f.Copias()[1], fixar: false);
-        await Esperar(janela, () => !central.Ocupado && Nomes()[1] == "Outra versão deste lugar");
+        await Esperar(janela, () => !central.Ocupado && Nomes() is { Length: > 1 } nomes && nomes[1] == "Outra versão deste lugar");
         mapa = janela.GetVisualDescendants().OfType<DesenhoDoMapa>().Single();
         Assert.Equal(marca, mapa.Marca);
         janela.Width = janela.MinWidth;

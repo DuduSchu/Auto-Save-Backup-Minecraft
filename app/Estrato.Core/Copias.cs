@@ -4,6 +4,12 @@ using System.Text.Json.Serialization;
 
 namespace Estrato.Core;
 
+/// <summary>
+/// Como está uma cópia, da pior para a melhor. Ilegivel = nem abriu. Estragada = abriu, mas a conferência achou um estrago.
+/// Danificada = guarda um mundo que já tinha dano. Interrompida = suspeita só por precaução, depois de uma queda de luz.
+/// </summary>
+public enum Condicao { Ilegivel, Estragada, Danificada, Interrompida, Boa }
+
 /// <summary>Uma cópia pronta no disco. Nome do arquivo: ano-mês-dia_hora-minuto-segundo.zip.</summary>
 public sealed record Copia
 {
@@ -18,9 +24,15 @@ public sealed record Copia
     public string Estragada { get; init; } = "";     // preenchido se essa releitura achou um estrago
     public Momento? Momento { get; init; }           // até onde a pessoa tinha chegado; nada se o mundo não tem estatísticas
     public string Nome => Path.GetFileName(Arquivo);
-    public bool Boa => Legivel && !Manifesto.suspeita;
+
+    /// <summary>A única conta de como a cópia está. Telas, lista e ícone partem dela.</summary>
+    public Condicao Condicao => Problema != "" ? Condicao.Ilegivel : Estragada != "" ? Condicao.Estragada : !Manifesto.suspeita ? Condicao.Boa
+        // Cópias da 1.5.0 ou da ferramenta antiga não dizem por que são suspeitas: vale o motivo da cópia
+        : (Manifesto.suspeita_por == "" ? Manifesto.motivo == "inicializacao" : Manifesto.suspeita_por == Manifesto.PorInterrupcao) ? Condicao.Interrompida : Condicao.Danificada;
+    public bool Boa => Condicao == Condicao.Boa;
+    public bool Suspeita => Condicao is Condicao.Danificada or Condicao.Interrompida;
     /// <summary>Abre e não está estragada. Pode ser suspeita.</summary>
-    public bool Legivel => Problema == "" && Estragada == "";
+    public bool Legivel => Condicao > Condicao.Estragada;
 
     /// <summary>
     /// A cópia que vale como a última: a legível mais nova. Uma com data no futuro, feita com o relógio errado,

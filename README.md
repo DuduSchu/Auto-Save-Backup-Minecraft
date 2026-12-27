@@ -39,7 +39,7 @@ Pronto. Depois disso, pode apagar o arquivo baixado: o programa se instala na su
 | **Ícone que mostra a situação** | Ao lado do relógio, ele fica cobre com tudo guardado e dourado, com um "!", quando falta algo. Passe o mouse para saber o quê. |
 | **Fixa e anota** | Uma cópia fixada nunca sai na limpeza. A nota ajuda a lembrar: "antes de mexer na redstone". |
 | **Exclui a pedido** | O botão **Excluir** manda uma cópia para a Lixeira do Windows, depois de confirmar. |
-| **Backup em nuvem** | Leva a cópia mais nova também para a pasta do Google Drive, OneDrive, Dropbox ou iCloud Drive, ou para outra que você escolher (opcional). |
+| **Backup em nuvem** | Leva a cópia mais nova, e as fixadas que ainda não foram, também para a pasta do Google Drive, OneDrive, Dropbox ou iCloud Drive, ou para outra que você escolher (opcional). |
 
 ### Quando uma cópia é feita e quanto tempo fica
 

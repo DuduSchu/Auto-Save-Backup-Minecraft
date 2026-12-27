@@ -47,6 +47,9 @@ public sealed class TestesDoPanorama : IDisposable
         var precaucao = suspeita with { Manifesto = suspeita.Manifesto with { motivo = "inicializacao" } };
         Assert.True(Ver([Item("A", copias: precaucao)]).TudoGuardado);
         Assert.False(Ver([Item("A", copias: precaucao with { Estragada = "x" })]).TudoGuardado);
+        // Depois da queda, o mundo apareceu mesmo com dano: isso é uma falta
+        Assert.False(Ver([Item("A", copias: precaucao with { Manifesto = precaucao.Manifesto with { suspeita_por = Manifesto.PorDano } })]).TudoGuardado);
+        Assert.True(Ver([Item("A", copias: precaucao with { Manifesto = precaucao.Manifesto with { suspeita_por = Manifesto.PorInterrupcao } })]).TudoGuardado);
         var jogando = Ver([Item("A", copias: Copia())], Estado.Jogando);
         Assert.Equal("Estrato: guardando o que você jogou.", SinalDaBandeja.Texto(Ver([Item("A", copias: Copia())], Estado.Copiando, anterior: jogando)));
     }
