@@ -34,6 +34,10 @@ Vigia            percebe que o jogo e o launcher fecharam
 | **Fixada** | Cópia na subpasta `Fixadas`, onde a limpeza não chega. |
 | **Quebrado** | Mundo que perdeu o `level.dat`: a pasta existe, mas o jogo não o mostra e ninguém o copia. |
 | **Fora** | Mundo que a pessoa tirou da cópia automática. |
+| **Estragada** | Cópia que passou na conferência ao ser feita, mas não passou depois. O resultado fica em `conferencias.json`, no depósito. Não conta como boa. |
+| **Ronda** | A releitura de uma cópia antiga por dia, com o PC parado. |
+| **Realocado** | Mundo que volta em outro endereço, porque o Windows foi formatado. O depósito é **adotado**: guarda a origem nova e lembra as antigas. |
+| **Panorama** | O resumo do ícone ao lado do relógio: tudo guardado ou o que falta. |
 | **Momento** | Até onde a pessoa chegou no mundo: tempo de jogo, mortes e conquistas. Vem dos arquivos do jogo, no mundo ou dentro da cópia. |
 | **Passagem** | O que aconteceu entre dois momentos, já em palavras. |
 | **Acervo** | Os mundos do jogo junto com todas as cópias, como a janela mostra. |
@@ -51,6 +55,11 @@ Vigia            percebe que o jogo e o launcher fecharam
 | O que há dentro do zip | `FormatoDaCopia` |
 | Disco desligado ou sem espaço | `Discos` |
 | A lista de mundos, fixar, anotar e excluir | `Acervo` |
+| Onde um mundo fica neste computador e quais podem voltar | `Reencontro` |
+| Ler do disco, e não da memória do Windows | `LeituraDoDisco` |
+| Quando e qual cópia a ronda relê, e o que é estrago | `Ronda` |
+| Quais cópias têm outra versão de um lugar do mapa | `Lugar` |
+| Quando o ícone fica dourado | `Panorama` (a regra) e `SinalDaBandeja` (quando olhar) |
 | Quando um aviso aparece, se repete ou some | `Central` (`AvisarFalha`, `Resolver`, `ContarDaNuvem`) |
 | Quais erros são normais e viram mensagem | `Falha.Prevista` |
 
@@ -59,5 +68,7 @@ Vigia            percebe que o jogo e o launcher fecharam
 - **O mundo original só é lido.** Só a restauração mexe nele, e antes guarda o atual à parte.
 - **Nada vira `.zip` sem ser relido e conferido.** Toda cópia nova passa por `Deposito.Guardar`.
 - **O formato do zip é o mesmo da ferramenta em PowerShell.** Um programa lê as cópias do outro, e `TestesDeConvivencia` confere isso no Windows.
+- **O reencontro nunca troca um mundo por outro.** Só grava em pasta de mundos conhecida, e com o nome livre.
+- **Só é estrago se a leitura falhar duas vezes** com o arquivo no lugar e o disco ligado.
 - **Os nomes no `ajustes.json` ficam como estão**, para uma atualização não perder as escolhas da pessoa.
 - **Quem mexe nas cópias pega a `Trava`** do destino antes.

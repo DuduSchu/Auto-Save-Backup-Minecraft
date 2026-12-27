@@ -19,17 +19,17 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Testes
-        run: dotnet test app/Estrato.Testes
+        run: dotnet test app/Estrato.Testes --logger "console;verbosity=detailed"
       - name: Gerar o Estrato.exe
         run: dotnet publish app/Estrato -c Release -r win-x64 -o publicado
       - name: Usar o Estrato.exe de verdade
         shell: powershell
         run: |
-          # Começa pela versão 1.3.0, já publicada, para testar também a atualização
+          # Começa pela versão 1.4.0, já publicada, para testar também a atualização
           $anterior = "$env:RUNNER_TEMP\anterior\Estrato.exe"
           [void](New-Item -ItemType Directory -Force (Split-Path $anterior))
           $ProgressPreference = 'SilentlyContinue'
-          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.3.0/Estrato.exe" -OutFile $anterior -UseBasicParsing
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.4.0/Estrato.exe" -OutFile $anterior -UseBasicParsing
           ./app/testar-no-windows.ps1 -Programa "$PWD\publicado\Estrato.exe" -Anterior $anterior
       - uses: actions/upload-artifact@v7
         with:

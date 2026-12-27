@@ -263,6 +263,16 @@ public sealed class Central
         return guardado;
     });
 
+    /// <summary>Traz de volta todos os mundos que têm cópia e não estão no jogo.</summary>
+    public Task<List<Volta>> Reencontrar() => Sozinho((progresso, parar) =>
+    {
+        var voltas = Reencontro.Trazer(Ajustes, Sonda.JogoAberto, progresso, parar);
+        foreach (var v in voltas)
+            if (v.Problema == "") Diario.Anotar(Diario.Tipo.Copia, $"{v.Nome}: voltou para o jogo com a cópia de {v.Copia!.Data:dd/MM/yyyy 'às' HH:mm}.");
+            else Diario.Anotar(Diario.Tipo.Aviso, $"{v.Nome}: não voltou para o jogo. Motivo: {v.Problema}");
+        return voltas;
+    });
+
     public Task<bool> Voltar(string pasta, string guardado) => Sozinho((_, _) =>
     {
         new Restauracao(Sonda.JogoAberto).Voltar(pasta, guardado);
@@ -275,7 +285,7 @@ public sealed class Central
         var nome = Restauracao.AbrirComoNovo(copia.Arquivo, escolhido, Ajustes, progresso, parar);
         // Um mundo tirado de uma cópia não precisa ser copiado de novo
         var novos = Ajustes.Clonar();
-        novos.TirarDaProtecao(Path.Combine(Path.GetDirectoryName(copia.Manifesto.origem)!, nome));
+        novos.TirarDaProtecao(Path.Combine(Restauracao.PastaDosMundos(copia.Arquivo, novos), nome));
         Salvar(novos);
         Diario.Anotar(Diario.Tipo.Copia, $"Criei o mundo {nome} a partir da cópia.");
         return nome;

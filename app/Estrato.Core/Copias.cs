@@ -28,15 +28,21 @@ public sealed class Deposito
     public string Origem { get; }
     string ArquivoDasNotas => Path.Combine(Pasta, "estrato.json");
 
-    Deposito(string pasta, string origem) { Pasta = pasta; Origem = origem; }
+    /// <summary>Onde este mundo já ficou, em outra instalação do Windows. As cópias daquele tempo trazem estes caminhos.</summary>
+    public IReadOnlyList<string> Antigas { get; }
 
-    // O origem.json diz de onde o mundo veio, para que dois mundos de mesmo nome não se misturem
-    static string? OrigemDe(string pasta)
+    Deposito(string pasta, string origem, IReadOnlyList<string>? antigas = null) { Pasta = pasta; Origem = origem; Antigas = antigas ?? []; }
+
+    // O origem.json diz de onde o mundo veio, para que dois mundos de mesmo nome não se misturem.
+    // A ferramenta em PowerShell só lê "origem" e ignora "antigas".
+    static Deposito? Abrir(string pasta)
     {
         try
         {
             using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(pasta, "origem.json")));
-            return json.RootElement.GetProperty("origem").GetString();
+            var antigas = json.RootElement.TryGetProperty("antigas", out var a) && a.ValueKind == JsonValueKind.Array
+                ? a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : [];
+            return json.RootElement.GetProperty("origem").GetString() is { } origem ? new(pasta, origem, antigas) : null;
         }
         catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException) { return null; }
     }
@@ -46,22 +52,58 @@ public sealed class Deposito
     {
         if (destino == "" || !Directory.Exists(destino)) return [];
         return [.. Directory.GetDirectories(destino).Order(StringComparer.OrdinalIgnoreCase)
-            .Select(p => OrigemDe(p) is { } o ? new Deposito(p, o) : null).OfType<Deposito>()];
+            .Select(Abrir).OfType<Deposito>()];
     }
 
     public static Deposito? Procurar(string destino, string origem) =>
         Listar(destino).FirstOrDefault(d => Arquivos.MesmoCaminho(d.Origem, origem));
 
+    /// <summary>O depósito a que este arquivo pertence; nada se a cópia estiver solta em outro lugar.</summary>
+    public static Deposito? DoArquivo(string arquivoDaCopia)
+    {
+        var pasta = Path.GetDirectoryName(arquivoDaCopia)!;
+        return Abrir(Path.GetFileName(pasta) == FormatoDaCopia.PastaDasFixadas ? Path.GetDirectoryName(pasta)! : pasta);
+    }
+
+    /// <summary>
+    /// O mundo passou a ficar em outro lugar, e as cópias vão junto: as próximas continuam nesta mesma pasta.
+    /// Os endereços velhos ficam anotados, para a pasta da nuvem poder ser reconhecida depois.
+    /// </summary>
+    public Deposito Adotar(string nova)
+    {
+        var novo = new Deposito(Pasta, nova, [.. Antigas.Append(Origem).Where(a => !Arquivos.MesmoCaminho(a, nova)).Distinct(StringComparer.OrdinalIgnoreCase)]);
+        // Uma pasta sem nenhuma cópia, sobra de uma tentativa que falhou, não pode ficar com o mesmo endereço
+        foreach (var vazio in Listar(Path.GetDirectoryName(Pasta)!).Where(d => d.Pasta != Pasta && Arquivos.MesmoCaminho(d.Origem, nova)))
+        {
+            if (vazio.TemCopias) throw new Falha($"Já existem cópias de outro mundo com este nome: {vazio.Pasta}");
+            File.Delete(Path.Combine(vazio.Pasta, "origem.json"));
+        }
+        Arquivos.GravarSeguro(Path.Combine(Pasta, "origem.json"), JsonSerializer.Serialize(new { origem = nova, antigas = novo.Antigas }, Arquivos.Json));
+        return novo;
+    }
+
+    /// <summary>Na pasta da nuvem, reconhece as cópias que este mundo tinha antes de mudar de lugar e as adota.</summary>
+    public static void AdotarComo(string extra, Deposito principal)
+    {
+        if (principal.Antigas.Count == 0) return;
+        var todos = Listar(extra);
+        if (todos.Any(d => Arquivos.MesmoCaminho(d.Origem, principal.Origem) && d.TemCopias)) return;
+        todos.Where(d => principal.Antigas.Any(a => Arquivos.MesmoCaminho(a, d.Origem))).MaxBy(d => d.Datas().DefaultIfEmpty().Max())?.Adotar(principal.Origem);
+    }
+
+    /// <summary>As datas das cópias, só pelos nomes dos arquivos, sem abrir nenhum.</summary>
+    public List<DateTime> Datas() => [.. new[] { Pasta, Path.Combine(Pasta, FormatoDaCopia.PastaDasFixadas) }.Where(Directory.Exists)
+        .SelectMany(p => Directory.GetFiles(p, "*.zip")).Select(FormatoDaCopia.DataDe).OfType<DateTime>()];
+
+    public bool TemCopias => Datas().Count > 0;
+
     public static Deposito Criar(string destino, Mundo mundo)
     {
+        if (Procurar(destino, mundo.Pasta) is { } ja) return ja;
         for (var n = 1; ; n++)
         {
             var pasta = Path.Combine(destino, n == 1 ? mundo.Nome : $"{mundo.Nome} ({n})");
-            if (File.Exists(Path.Combine(pasta, "origem.json")))
-            {
-                if (OrigemDe(pasta) is { } o && Arquivos.MesmoCaminho(o, mundo.Pasta)) return new(pasta, mundo.Pasta);
-                continue;
-            }
+            if (File.Exists(Path.Combine(pasta, "origem.json"))) continue;   // é de outro mundo
             // Pasta que já tinha outras coisas não é nossa: não mexe nela
             if (Directory.Exists(pasta) && Directory.EnumerateFileSystemEntries(pasta).Any()) continue;
             Directory.CreateDirectory(pasta);

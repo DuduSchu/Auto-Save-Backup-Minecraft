@@ -186,11 +186,13 @@ public sealed class Protecao(Ajustes ajustes)
     // Leva a cópia mais nova para a pasta da nuvem. Se falhar, a próxima rodada tenta de novo.
     void LevarAoExtra(Mundo mundo, string destino, IProgress<Progresso>? progresso, CancellationToken parar)
     {
-        var ultima = Deposito.Criar(destino, mundo).Copias().FirstOrDefault(c => c.Problema == "" && c.Estragada == "");
+        var principal = Deposito.Criar(destino, mundo);
+        var ultima = principal.Copias().FirstOrDefault(c => c.Problema == "" && c.Estragada == "");
         if (ultima is null) return;
         Discos.ExigirLigado(ajustes.DestinoExtra);
         var extra = Arquivos.CaminhoReal(ajustes.DestinoExtra);
         Directory.CreateDirectory(extra);
+        Deposito.AdotarComo(extra, principal);   // o Windows foi formatado, e o mundo voltou em outro endereço
         var deposito = Deposito.Criar(extra, mundo);
         deposito.LimparProvisorios();
         // Pergunta só pelo nome: abrir os arquivos faria a nuvem baixá-los de volta

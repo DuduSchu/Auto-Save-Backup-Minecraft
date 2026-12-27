@@ -58,20 +58,33 @@ public static class Launchers
         return [.. Conhecidos.Where(l => nomes.Contains(l.Nome) || l == Conhecidos[0]).SelectMany(l => l.Processos)];
     }
 
-    /// <summary>Escolhe onde guardar as cópias: de preferência, em um disco diferente do disco dos mundos.</summary>
+    const string PastaDasCopias = "Backups Minecraft";
+
+    /// <summary>Destas pastas, a que já tem cópias; se houver mais de uma, a da cópia mais nova.</summary>
+    public static string? PastaComCopias(IEnumerable<string> lugares) =>
+        lugares.Select(l => Path.Combine(l, PastaDasCopias)).Select(p => (Pasta: p, Achados: Reencontro.ComCopias(p)))
+            .Where(p => p.Achados.Count > 0).OrderByDescending(p => p.Achados.Max(a => a.Nova)).FirstOrDefault().Pasta;
+
+    /// <summary>
+    /// Escolhe onde guardar as cópias: se alguma pasta já tem cópias, talvez de antes de formatar o Windows, continua nela.
+    /// Senão, de preferência em um disco diferente do disco dos mundos.
+    /// </summary>
     public static string SugerirDestino(string pastaDosMundos)
     {
         var discoDosMundos = Path.GetPathRoot(Path.GetFullPath(Environment.ExpandEnvironmentVariables(pastaDosMundos)));
-        var candidatos = new List<(string Raiz, long Livre)>();
+        var documentos = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var (candidatos, lugares) = (new List<(string Raiz, long Livre)>(), new List<string> { documentos });
         foreach (var d in DriveInfo.GetDrives())
             try
             {
                 // Google Drive aparece como disco fixo; fica para o backup em nuvem
-                if (d.DriveType == DriveType.Fixed && d.IsReady && !Arquivos.MesmoCaminho(d.Name, discoDosMundos!) && Nuvens.PastaDoGoogleDrive(d.Name) is null)
-                    candidatos.Add((d.Name, d.AvailableFreeSpace));
+                if (d.DriveType is not (DriveType.Fixed or DriveType.Removable) || !d.IsReady || Nuvens.PastaDoGoogleDrive(d.Name) is not null) continue;
+                lugares.Add(d.Name);
+                if (d.DriveType == DriveType.Fixed && !Arquivos.MesmoCaminho(d.Name, discoDosMundos!)) candidatos.Add((d.Name, d.AvailableFreeSpace));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (OperatingSystem.IsWindows() && PastaComCopias(lugares) is { } ja) return ja;
         var melhor = OperatingSystem.IsWindows() ? candidatos.OrderByDescending(c => c.Livre).FirstOrDefault().Raiz : null;
-        return Path.Combine(melhor ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Backups Minecraft");
+        return Path.Combine(melhor ?? documentos, PastaDasCopias);
     }
 }

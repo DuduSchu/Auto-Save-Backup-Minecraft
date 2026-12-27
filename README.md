@@ -24,15 +24,19 @@ Pronto. Depois disso, pode apagar o arquivo baixado: o programa se instala na su
 | Função | Como funciona |
 |---|---|
 | **Copia sozinho** | Espera o jogo **e** o launcher fecharem e os arquivos pararem de ser gravados. |
-| **Confere tudo** | Relê a cópia inteira e compara com o original. Só depois ela substitui a anterior. |
+| **Confere tudo** | Relê a cópia inteira do disco e compara com o original. Só depois ela substitui a anterior. |
+| **Ronda das cópias** | Uma vez por dia, com o PC parado, relê uma cópia antiga. Se ela estragou, avisa antes de você precisar dela. |
 | **Conta a história** | Cada cópia mostra quanto você jogou, as conquistas e as mortes desde a anterior. Antes de voltar no tempo, você vê o que deixa para trás. |
 | **Percebe estragos** | Se o mundo ou um pedaço do terreno estiver danificado, avisa e fixa a última cópia boa. |
 | **Percebe sumiços** | Se parte do terreno desaparecer, ou outro mundo ocupar a mesma pasta, avisa e fixa a última cópia do que havia antes. |
 | **Percebe atualizações** | Quando o mundo muda de versão, fixa a última cópia da versão anterior. |
 | **Volta no tempo** | Troca o mundo pela cópia escolhida. O atual não é apagado, e o botão **Desfazer** o traz de volta. |
 | **Abre como outro mundo** | Cria um mundo separado a partir da cópia, com o nome que você escolher, para comparar ou pegar algo de volta. |
+| **Reencontro** | Formatou o PC? Abra o Estrato, escolha a pasta das cópias, e um clique traz os mundos de volta, mesmo que o usuário do Windows tenha outro nome. |
 | **Traz de volta mundo apagado** | Mundos que saíram do jogo, ou que perderam o arquivo principal, continuam na lista, com as cópias. |
 | **Mostra o que mudou** | Um mapa do terreno explorado destaca os chunks que mudaram desde a cópia. |
+| **Aponte o lugar** | Clique no mapa, ou digite o X e o Z do F3, e veja quais cópias têm outra versão daquele lugar. |
+| **Ícone que mostra a situação** | Ao lado do relógio, ele fica cobre com tudo guardado e dourado, com um "!", quando falta algo. Passe o mouse para saber o quê. |
 | **Fixa e anota** | Uma cópia fixada nunca sai na limpeza. A nota ajuda a lembrar: "antes de mexer na redstone". |
 | **Exclui a pedido** | O botão **Excluir** manda uma cópia para a Lixeira do Windows, depois de confirmar. |
 | **Backup em nuvem** | Leva a cópia mais nova também para a pasta do Google Drive, OneDrive, Dropbox ou iCloud Drive, ou para outra que você escolher (opcional). |
@@ -72,6 +76,8 @@ Cada mundo tem uma pasta com o nome dele, e cada cópia é um arquivo `.zip` ali
 - **Depois de voltar no tempo**, o mundo trocado fica em `restauracao_de_saves`, ao lado da pasta `saves`, e ocupa espaço até você apagar.
 - **Versão nova:** os testes usam mundos fictícios. Mantenha uma cópia manual até confirmar com o seu jogo.
 - **Horas, conquistas e mortes** vêm das estatísticas que o próprio jogo grava no mundo. Se elas não existirem, a camada mostra o tamanho da cópia.
+- **Aponte o lugar** compara blocos e baús, não animais nem quadros. O jogo também regrava lugares por onde você só passou, então pode aparecer cópia a mais.
+- **Depois de formatar o PC**, o Estrato não troca um mundo que já esteja no jogo. Se houver outro com o mesmo nome, ele pede um nome novo.
 - **Backup em nuvem:** o Estrato só grava na pasta do serviço. Quem envia é o aplicativo dele, que precisa estar instalado e com espaço na conta.
 - **Privacidade:** o programa não usa internet nem envia nada. Este repositório é **público**: nunca coloque seus saves nele.
 

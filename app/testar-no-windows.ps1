@@ -17,6 +17,13 @@ function Esperar([string]$O_que, [int]$Segundos, [scriptblock]$Pronto) {
     throw "Não aconteceu a tempo: $O_que"
 }
 function Janela { Get-Process Estrato -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1 }
+function Itens { [Windows.Automation.AutomationElement]::FromHandle((Janela).MainWindowHandle).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) }
+function Clicar([string]$Botao, [int]$Segundos) {
+    $b = Esperar "o botão '$Botao' aparece" $Segundos {
+        Itens | Where-Object { $_.Current.Name -eq $Botao -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button } | Select-Object -First 1
+    }
+    $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
 function Diario([string]$Texto) { (Get-Content "$env:LOCALAPPDATA\Estrato\diario.log" -Raw -Encoding UTF8) -match $Texto }
 
 # Mundo fictício, feito com um level.dat mínimo e um terreno de 6 MB
@@ -32,6 +39,7 @@ function Jogar([int]$Semente) {
     [IO.File]::WriteAllBytes("$mundo\region\r.0.0.mca", $b)
 }
 Jogar 1
+$original = (Get-FileHash "$mundo\region\r.0.0.mca").Hash
 # Um "jogo" de mentira: um programa chamado javaw.exe com a opção que o Minecraft usa
 $java = "$env:RUNNER_TEMP\javaw.exe"; Copy-Item "$env:SystemRoot\System32\cmd.exe" $java
 function Abrir-Jogo([int]$Segundos) { Start-Process $java "/c ping -n $Segundos 127.0.0.1 >nul & rem --gameDir teste" -WindowStyle Hidden -PassThru }
@@ -92,5 +100,24 @@ Write-Host 'ok  inicia sem janela, ao lado do relógio'
 $m = [Math]::Round((Get-Process Estrato).WorkingSet64 / 1MB); $c = (Get-Process Estrato).TotalProcessorTime.TotalSeconds
 Start-Sleep 20
 Write-Host ('    parado: {0} MB de memória, {1:N2} s de processador em 20 s' -f $m, ((Get-Process Estrato).TotalProcessorTime.TotalSeconds - $c))
+
+# PC formatado: sem o programa, sem os ajustes e sem a pasta do jogo. As cópias dizem que vieram de outro usuário.
+$fechar = @(Get-Process Estrato); $fechar | Stop-Process -Force; $fechar | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+Start-Sleep 2
+Remove-Item "$env:APPDATA\.minecraft", "$env:LOCALAPPDATA\Estrato", (Split-Path $instalado) -Recurse -Force
+Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Estrato
+$origem = @{ origem = 'C:\Users\Nome antigo\AppData\Roaming\.minecraft\saves\Mundo de teste'; antigas = @($mundo) }
+[IO.File]::WriteAllText("$copias\origem.json", ($origem | ConvertTo-Json))
+$antigas = @(Get-ChildItem $copias -Filter *.zip | ForEach-Object Name)
+Start-Process $Programa
+[void](Esperar 'a primeira tela mostra as cópias de antes' 60 { Itens | Where-Object { $_.Current.Name -like 'Achei cópias de 1 mundo em*Mundo de teste*' } })
+Clicar 'Proteger meus mundos' 20
+Clicar 'Trazer de volta' 60
+[void](Esperar 'o mundo volta para o jogo' 60 { (Get-FileHash "$mundo\region\r.0.0.mca").Hash -eq $original -and (Test-Path "$mundo\level.dat") })
+Clicar 'Entendi' 60
+[void](Esperar 'a próxima cópia fica pronta' 90 { Get-ChildItem $copias -Filter *.zip | Where-Object { $antigas -notcontains $_.Name } })
+if (Test-Path "$copias (2)") { throw 'O mundo que voltou ganhou uma segunda pasta de cópias.' }
+if (([IO.File]::ReadAllText("$copias\origem.json") | ConvertFrom-Json).origem -ne $mundo) { throw 'A pasta das cópias não acompanhou o mundo.' }
+Write-Host 'ok  as cópias continuam na mesma pasta depois de formatar o PC'
 Get-Process Estrato | Stop-Process -Force
 Write-Host 'TUDO CERTO'
