@@ -69,6 +69,31 @@ public sealed class TestesDoEspelho : IDisposable
     }
 
     [Fact]
+    public void Uma_fixada_que_estragou_nao_segura_a_mais_nova_e_continua_sendo_avisada()
+    {
+        Copiar();
+        relogio.Andar(1);
+        f.Ajustes.DestinoExtra = "";
+        var boa = Jogar(3);
+        var nova = TrocarDeMundo();
+        var fixada = f.Copias().Single(c => c.Nome == boa).Arquivo;
+        var bytes = File.ReadAllBytes(fixada);
+        var ruins = bytes.ToArray();
+        for (var i = 0; i < 64; i++) ruins[ruins.Length / 2 + i] ^= 0x5A;
+        File.WriteAllBytes(fixada, ruins);
+        f.Ajustes.DestinoExtra = Nuvem;
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.StartsWith("A cópia fixada de ", Copiar().FalhaExtra);
+            Assert.Contains(nova, Em(Nuvem));
+            Assert.Empty(Em(Nuvem, "Fixadas"));
+        }
+        File.WriteAllBytes(fixada, bytes);
+        Assert.Equal("", Copiar().FalhaExtra);   // assim que der, ela vai
+        Assert.Equal([boa], Em(Nuvem, "Fixadas"));
+    }
+
+    [Fact]
     public void Fixadas_antigas_nao_enchem_uma_nuvem_recem_escolhida()
     {
         f.Ajustes.DestinoExtra = "";

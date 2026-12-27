@@ -70,6 +70,54 @@ public sealed class TestesDasFichas : IDisposable
     }
 
     [Fact]
+    public void Pasta_sem_nenhuma_copia_e_sem_resposta_nao_deixa_o_mundo_sem_protecao()
+    {
+        File.Delete(f.Copias()[0].Arquivo);
+        Bloquear(Path.Combine(Pasta, "origem.json"));
+        Assert.Equal(Situacao.Copiou, f.Copiar()[0].Situacao);
+        Assert.True(File.Exists(Path.Combine(f.Destino, "Consolidado (2)", "origem.json")));
+    }
+
+    [Fact]
+    public void Historico_que_ja_estava_dividido_continua_onde_estao_as_copias_novas()
+    {
+        // Até a 1.5.0, um origem.json estragado fazia o mundo continuar em outra pasta
+        CopiaDeOntem();
+        var segunda = Path.Combine(f.Destino, "Consolidado (2)");
+        Directory.CreateDirectory(segunda);
+        File.Copy(Path.Combine(Pasta, "origem.json"), Path.Combine(segunda, "origem.json"));
+        var ontem = f.Copias()[0].Arquivo;
+        File.Copy(ontem, Path.Combine(segunda, DateTime.Now.AddMinutes(-5).ToString("yyyy-MM-dd_HH-mm-ss") + ".zip"));
+        File.WriteAllText(Path.Combine(Pasta, "origem.json"), "{ cortado");
+        Assert.Equal(segunda, Deposito.Procurar(f.Destino, mundo)!.Pasta);
+        Fabrica.Jogar(mundo, 4);
+        Assert.StartsWith(segunda, f.Copiar()[0].Arquivo);
+        Assert.Equal(segunda, Deposito.Procurar(f.Destino, mundo)!.Pasta);
+    }
+
+    [Fact]
+    public void Uma_pasta_fechada_no_destino_nao_para_as_copias()
+    {
+        var fechada = Directory.CreateDirectory(Path.Combine(f.Destino, "Fechada")).FullName;
+        void Permissao(string windows, UnixFileMode outro)
+        {
+            if (!OperatingSystem.IsWindows()) { File.SetUnixFileMode(fechada, outro); return; }
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("icacls", [fechada, .. windows.Split(' ')]) { RedirectStandardOutput = true })!;
+            p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            Assert.Equal(0, p.ExitCode);
+        }
+        Permissao("/deny *S-1-1-0:(RX)", UnixFileMode.None);
+        try
+        {
+            Fabrica.Jogar(mundo, 4);
+            Assert.Equal(Situacao.Copiou, f.Copiar()[0].Situacao);
+            Assert.NotEmpty(Acervo.Listar(f.Ajustes).Single().Copias);
+        }
+        finally { Permissao("/remove:d *S-1-1-0", UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+    }
+
+    [Fact]
     public void Origem_estragada_nao_adota_copia_de_outro_mundo()
     {
         var outro = f.Mundo("Outro");

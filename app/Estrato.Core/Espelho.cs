@@ -27,10 +27,21 @@ public sealed class Espelho(Ajustes ajustes, TimeProvider? tempo = null)
 
         // Só pelos nomes, sem abrir nada. Uma cópia com data no futuro (o relógio estava errado) não impede as de hoje de irem.
         var datas = extra.Datas();
-        var maisNova = datas.Where(d => d <= agora).Select(d => (DateTime?)d).Max();
-        var faltam = daqui.Where(c => c.Fixada && c.Legivel && c.Data > maisNova && c.Data < ultima.Data).OrderBy(c => c.Data).ToList();
+        var naNuvem = datas.Where(d => d <= agora).Select(d => (DateTime?)d).ToList();
+        var (maisNova, primeira) = (naNuvem.Max(), naNuvem.Min());   // o que é de antes de a nuvem ser escolhida não vai
+        var faltam = daqui.Where(c => c.Fixada && c.Legivel && c.Data > primeira && c.Data < ultima.Data).OrderBy(c => c.Data).ToList();
         if (maisNova is null || ultima.Data > maisNova) faltam.Add(ultima);   // se a pessoa excluiu a mais nova daqui, não envia uma antiga
+        Exception? falha = null;
         foreach (var c in faltam.Where(c => !datas.Contains(c.Data)))
+        {
+            try { Enviar(c); }
+            // Uma fixada que não vai (estragou, ou não cabe) não segura a mais nova. A falha é contada no fim.
+            catch (Exception e) when (c != ultima && Falha.Prevista(e))
+            { falha ??= new Falha($"A cópia fixada de {c.Data:dd/MM/yyyy 'às' HH:mm} não foi para a nuvem. {e.Message}"); }
+        }
+        if (falha is not null) throw falha;
+
+        void Enviar(Copia c)
         {
             Discos.ExigirEspaco(extra.Pasta, c.Tamanho, "na pasta da nuvem");
             progresso?.Report(new(mundo.Nome, "Copiando para a pasta da nuvem", 0, 0));

@@ -75,8 +75,17 @@ public sealed class Deposito
 
     // Sem poder ler o origem.json, as próprias cópias dizem de onde vieram. Assim o histórico não some da tela, e o mundo
     // não ganha uma segunda pasta. Uma cópia de outro mundo, colocada ali à mão, tem outro nome e não vale.
-    static Deposito? PelasCopias(string pasta) => new Deposito(pasta, "").Copias().Where(c => c.Problema == "")
-        .Select(c => new Deposito(pasta, c.Manifesto.origem)).FirstOrDefault(d => d.Ordem < int.MaxValue);
+    static Deposito? PelasCopias(string pasta)
+    {
+        try
+        {
+            return new Deposito(pasta, "").Copias().Where(c => c.Problema == "")
+                .Select(c => new Deposito(pasta, c.Manifesto.origem) { Recuperado = true }).FirstOrDefault(d => d.Ordem < int.MaxValue);
+        }
+        catch (Exception e) when (Falha.Prevista(e)) { return null; }   // uma pasta fechada não pode parar a cópia de todos os mundos
+    }
+
+    bool Recuperado { get; init; }   // o origem.json não pôde ser lido, e a origem veio das cópias
 
     /// <summary>Todos os depósitos de um destino, inclusive de mundos que já não existem no jogo.</summary>
     public static List<Deposito> Listar(string destino)
@@ -90,10 +99,11 @@ public sealed class Deposito
 
     /// <summary>
     /// O depósito deste mundo. Se a pessoa duplicou a pasta à mão, as duas têm a mesma origem: vale a que
-    /// tem o nome que o Estrato dá, para as próximas cópias não irem para a duplicata.
+    /// tem o nome que o Estrato dá, para as próximas cópias não irem para a duplicata. Entre duas assim, vale a que tem
+    /// o origem.json: até a 1.5.0, perder esse arquivo fazia o mundo continuar em "Mundo (2)", onde estão as cópias novas.
     /// </summary>
     public static Deposito? Do(IEnumerable<Deposito> depositos, string origem) =>
-        depositos.Where(d => Arquivos.MesmoCaminho(d.Origem, origem)).MinBy(d => d.Ordem);
+        depositos.Where(d => Arquivos.MesmoCaminho(d.Origem, origem)).MinBy(d => (d.Ordem == int.MaxValue, d.Recuperado, d.Ordem));
 
     // 1 = "Mundo", 2 = "Mundo (2)"; qualquer outro nome fica por último
     int Ordem
@@ -160,7 +170,7 @@ public sealed class Deposito
             {
                 case Resposta.Lida: continue;   // é de outro mundo
                 // Pode ser deste mundo: criar outra pasta agora dividiria o histórico em dois
-                case Resposta.SemResposta when Abrir(pasta) is null: throw new Falha($"Não consegui ler agora de que mundo são as cópias em {pasta}. Vou tentar de novo.");
+                case Resposta.SemResposta when Abrir(pasta) is null && new Deposito(pasta, "").TemCopias: throw new Falha($"Não consegui ler agora de que mundo são as cópias em {pasta}. Vou tentar de novo.");
                 case Resposta.SemResposta: continue;
                 case Resposta.Estragada when new Deposito(pasta, "").TemCopias: continue;   // são de outro mundo, ou não dá para saber
                 case Resposta.Estragada:
