@@ -18,9 +18,11 @@ public sealed partial class TelaDoMundo : UserControl
     readonly DesenhoDoMapa _mapa = new();
     readonly TextBlock _legenda = T("", 14, Apagado);
     Dimensao _dimensao;
-    Task _anotando = Task.CompletedTask;
+    Task<bool> _anotando = Task.FromResult(true);   // a última nota mandada gravar; falso = não deu
     Func<Rascunho?>? _escrevendo;   // a nota que está no campo, se ainda não foi gravada
     Rascunho? _rascunho, _aCaminho; // a nota que veio da tela anterior e ainda não voltou para o campo; a que está sendo gravada
+    Action<string, string>? _naoGravou;   // a nota desta cópia não foi gravada: o que vale no disco ainda é este texto
+    bool _naFila, _esperando;       // a nota espera outra operação terminar; um clique já espera pela nota
     bool _entregue;                 // outra tela assumiu o que estava sendo escrito aqui
     CancellationTokenSource _lendo = new();
 
@@ -28,26 +30,29 @@ public sealed partial class TelaDoMundo : UserControl
     string? Escolhida { get; set; }
 
     /// <summary>Uma nota que ainda está sendo escrita, com o lugar do cursor.</summary>
-    public sealed record Rascunho(string Copia, string Texto, int Cursor);
+    public sealed record Rascunho(string Copia, string Texto, int Cursor, bool Foco);
 
     /// <summary>O que a pessoa estava vendo e escrevendo, para continuar igual quando a tela é refeita.</summary>
     /// <param name="Camada">A camada escolhida; nada se for a mais nova, para a tela acompanhar quando surgir outra.</param>
-    public sealed record Vista(string? Camada, Dimensao Dimensao, Lugar? Lugar, string Coordenadas, Rascunho? Nota, Rascunho? ACaminho, Task Anotando);
+    public sealed record Vista(string? Camada, Dimensao Dimensao, Lugar? Lugar, string Coordenadas, bool FocoNasCoordenadas, Rascunho? Nota, Rascunho? ACaminho, Task<bool> Anotando);
 
     /// <summary>Passa adiante o que a pessoa via. Depois disso esta tela não grava mais nada: quem recebe continua a nota.</summary>
     public Vista Entregar()
     {
-        var nota = _escrevendo?.Invoke();   // uma nota pela metade segura a camada dela, mesmo se surgir outra mais nova
+        // Uma nota pela metade segura a camada dela, mesmo se surgir outra mais nova. Sem cópias na tela (o disco desligou), espera elas voltarem.
+        var agora = _escrevendo?.Invoke() ?? (_item.Copias.Count == 0 ? _rascunho : null);
         _entregue = true;
-        return new(nota is null && Escolhida == _item.Copias.FirstOrDefault()?.Nome ? null : Escolhida, _dimensao, Marcado, _coordenadas.Text ?? "", nota, _aCaminho, _anotando);
+        return new(agora is not null ? agora.Copia : Escolhida == _item.Copias.FirstOrDefault()?.Nome ? null : Escolhida, _dimensao, Marcado, _coordenadas.Text ?? "", _coordenadas.IsFocused, agora ?? _rascunho, _aCaminho, _anotando);
     }
 
     public TelaDoMundo(Central central, JanelaPrincipal janela, ItemDaLista item, Vista? vista = null)
     {
         (_central, _janela, _item) = (central, janela, item);
         Escolhida = item.Copias.Any(c => c.Nome == vista?.Camada) ? vista!.Camada : item.Copias.FirstOrDefault()?.Nome;
-        (_dimensao, _coordenadas.Text, _rascunho, _anotando) = (vista?.Dimensao ?? Dimensao.Superficie, vista?.Coordenadas ?? "", vista?.Nota, vista?.Anotando ?? Task.CompletedTask);
-        if (vista is { ACaminho: { } n, Anotando.IsCompleted: false }) Lembrar(n.Copia, n.Texto);   // a lista foi lida antes de esta nota ser gravada
+        (_dimensao, _coordenadas.Text, _rascunho, _anotando) = (vista?.Dimensao ?? Dimensao.Superficie, vista?.Coordenadas ?? "", vista?.Nota, vista?.Anotando ?? _anotando);
+        if (vista?.FocoNasCoordenadas == true)
+            _coordenadas.AttachedToVisualTree += (_, _) => { _coordenadas.Focus(); _coordenadas.CaretIndex = _coordenadas.Text!.Length; };
+        if (vista is { ACaminho: { } n, Anotando.IsCompleted: false }) _ = Acompanhar(n);
 
         var corpo = item.Copias.Count == 0 ? SemCopias() : new Grid
         {
@@ -57,6 +62,18 @@ public sealed partial class TelaDoMundo : UserControl
         Content = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 22, Margin = new Thickness(28, 24, 28, 20), Children = { Cabecalho(), corpo.Em(0, 1) } };
         if (item.Copias.Count > 0) { MostrarDetalhe(); _ = LerMapa(); if (vista?.Lugar is { } lugar) _ = Marcar(lugar, digitado: true); }
         DetachedFromVisualTree += (_, _) => { _lendo.Cancel(); _comparando.Cancel(); };
+    }
+
+    // A lista foi lida antes de esta nota ser gravada: mostra o texto dela e, se a gravação falhar, volta a contar como não gravado
+    async Task Acompanhar(Rascunho nota)
+    {
+        _aCaminho = nota;
+        var antes = _item.Copias.FirstOrDefault(c => c.Nome == nota.Copia)?.Nota ?? "";
+        Lembrar(nota.Copia, nota.Texto);
+        if (await _anotando) return;
+        Lembrar(nota.Copia, antes);
+        _naoGravou?.Invoke(nota.Copia, antes);
+        if (Escolhida != nota.Copia) _rascunho = nota;   // o texto reaparece quando a pessoa voltar a esta cópia
     }
 
     void Lembrar(string copia, string nota)
@@ -128,10 +145,16 @@ public sealed partial class TelaDoMundo : UserControl
     });
 
     // O clique em um botão tira a pessoa do campo da nota, e a nota começa a ser gravada. É rápido: espera por ela em vez
-    // de dizer que o programa está ocupado. Se há uma cópia em andamento, a nota também espera, e aí a resposta é essa mesma.
+    // de dizer que o programa está ocupado. Se a nota está na fila de outra operação, a resposta é essa mesma, e na hora.
     async Task<bool> Tentar(string falhou, Func<Task> acao)
     {
-        await Task.WhenAny(_anotando, Task.Delay(5000));
+        if (_esperando) return false;
+        if (!_anotando.IsCompleted && !_naFila)
+        {
+            _esperando = true;
+            await Task.WhenAny(_anotando, Task.Delay(5000));
+            _esperando = false;
+        }
         return await _janela.Tentar(falhou, acao);
     }
 
@@ -251,26 +274,30 @@ public sealed partial class TelaDoMundo : UserControl
 
         var nota = new TextBox { Text = c.Nota, PlaceholderText = "Escreva uma nota, como \"antes de mexer na redstone\"", MaxLength = 120 }.Descrito("Nota da cópia");
         var gravada = c.Nota;
-        _escrevendo = () => nota.IsFocused || (nota.Text ?? "").Trim() != gravada ? new(c.Nome, nota.Text ?? "", nota.CaretIndex) : null;
+        _escrevendo = () => nota.IsFocused || (nota.Text ?? "").Trim() != gravada ? new(c.Nome, nota.Text ?? "", nota.CaretIndex, nota.IsFocused) : null;
+        _naoGravou = (copia, texto) => { if (copia == c.Nome) gravada = texto; };
         if (_rascunho is { } r && r.Copia == c.Nome)
         {
+            _rascunho = null;
             nota.Text = r.Texto;
-            nota.AttachedToVisualTree += (_, _) => { nota.Focus(); nota.CaretIndex = r.Cursor; };
+            if (r.Foco) nota.AttachedToVisualTree += (_, _) => { nota.Focus(); nota.CaretIndex = r.Cursor; };
         }
-        _rascunho = null;
         Task Anotar()
         {
             var (texto, antes) = ((nota.Text ?? "").Trim(), gravada);
             if (_entregue || texto == antes) return Task.CompletedTask;
             gravada = texto;
-            _aCaminho = new(c.Nome, texto, 0);
+            _aCaminho = new(c.Nome, texto, 0, false);
+            _naFila = _central.Ocupado;
             // Se houver uma cópia em andamento, a nota espera a vez dela
             return _anotando = Gravar();
-            async Task Gravar()
+            async Task<bool> Gravar()
             {
                 Lembrar(c.Nome, texto);
-                if (await _janela.Tentar("Não consegui gravar a nota", () => _central.Marcar(_item, c, nota: texto), mesmoOcupado: true)) return;
+                if (await _janela.Tentar("Não consegui gravar a nota", () => _central.Marcar(_item, c, nota: texto), mesmoOcupado: true)) return true;
                 Lembrar(c.Nome, gravada = antes);   // o texto continua no campo, para tentar de novo
+                if (Escolhida != c.Nome) _rascunho = new(c.Nome, texto, 0, false);
+                return false;
             }
         }
         nota.LostFocus += async (_, _) => await Anotar();
