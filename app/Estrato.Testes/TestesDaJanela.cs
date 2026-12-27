@@ -80,6 +80,14 @@ public sealed partial class TestesDaJanela : IDisposable
     static void Clicar(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
     [Fact]
+    public Task Os_dois_icones_vao_dentro_do_programa() => Sessao.Dispatch<bool>(() =>
+    {
+        Assert.NotNull(Aplicativo.Icone);
+        Assert.NotNull(Aplicativo.IconeDourado);
+        return Task.FromResult(true);
+    }, CancellationToken.None);
+
+    [Fact]
     public Task Percorre_as_telas() => Sessao.Dispatch<bool>(async () =>
     {
         // Cinco dias de cópias, uma mudança de versão e um mundo que foi apagado
