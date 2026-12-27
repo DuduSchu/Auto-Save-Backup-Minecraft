@@ -179,7 +179,7 @@ public sealed partial class TestesDaJanela : IDisposable
 
         // A cópia automática segue e avisa uma vez só
         var avisos = new List<string>();
-        central.Avisou += (titulo, texto, importante) => avisos.Add($"{titulo}|{importante}|{texto}");
+        central.Avisos.Avisou += (titulo, texto, importante) => avisos.Add($"{titulo}|{importante}|{texto}");
         await central.Copiar(Motivo.Fechamento, 60, "a");
         await central.Copiar(Motivo.Fechamento, 60, "b");
         Assert.StartsWith("Consolidado|True|O arquivo principal deste mundo (level.dat) sumiu", Assert.Single(avisos));
@@ -273,11 +273,11 @@ public sealed partial class TestesDaJanela : IDisposable
         f.Ajustes.DestinoExtra = Path.Combine(bloqueio, "Backups");
         var central = Central();
         var (avisos, resolvidos) = (new List<string>(), new List<string>());
-        central.Avisou += (titulo, _, importante) => { if (importante) avisos.Add(titulo); };
-        central.Resolveu += resolvidos.Add;
+        central.Avisos.Avisou += (titulo, _, importante) => { if (importante) avisos.Add(titulo); };
+        central.Avisos.Resolveu += resolvidos.Add;
         var r = await central.Copiar(Motivo.Fechamento, 60, "a");
         Assert.NotEqual("", r[0].FalhaExtra);
-        Assert.Contains("Na nuvem: ", Aplicativo.Resumir(r));
+        Assert.Contains("Na nuvem: ", Avisos.Resumir(r));
         Assert.Empty(avisos);   // ao ligar o PC, a nuvem pode só estar demorando
         Fabrica.Jogar(mundo, 8);
         await central.Copiar(Motivo.Fechamento, 60, "a");
@@ -305,8 +305,8 @@ public sealed partial class TestesDaJanela : IDisposable
         // Um arquivo com o nome da pasta de cópias do mundo: criar a pasta não funciona
         void Bloquear() { Directory.CreateDirectory(f.Destino); foreach (var m in mundos) File.WriteAllText(Path.Combine(f.Destino, Path.GetFileName(m)), ""); }
         var (avisos, resolvidos) = (new List<string>(), new List<string>());
-        central.Avisou += (_, texto, importante) => { if (importante) avisos.Add(texto); };
-        central.Resolveu += resolvidos.Add;
+        central.Avisos.Avisou += (_, texto, importante) => { if (importante) avisos.Add(texto); };
+        central.Avisos.Resolveu += resolvidos.Add;
         Bloquear();
         for (var i = 0; i < 3; i++) await central.Copiar(Motivo.Fechamento, 60, "a");   // "Bom" dá certo, e isso não faz os outros avisarem de novo
         Assert.Equal(["Mundo 1", "Mundo 2"], avisos.Select(a => a[..7]).Order());   // nomes que só diferem no número
@@ -339,7 +339,7 @@ public sealed partial class TestesDaJanela : IDisposable
         f.Ajustes.CopiaAutomatica = false;
         var central = Central();
         var avisos = new List<string>();
-        central.Avisou += (titulo, _, importante) => avisos.Add($"{titulo} {importante}");
+        central.Avisos.Avisou += (titulo, _, importante) => avisos.Add($"{titulo} {importante}");
         central.Vigiar();
         Assert.Equal(["Restauração interrompida True"], avisos);
     }
@@ -352,7 +352,7 @@ public sealed partial class TestesDaJanela : IDisposable
         janela.Show();
         await Esperar(janela, () => Textos(janela).Any(t => t.StartsWith("Este mundo está fora da cópia automática.")));
         janela.Close();
-        Assert.StartsWith("Não achei nenhum mundo", Aplicativo.Resumir([]));
+        Assert.StartsWith("Não achei nenhum mundo", Avisos.Resumir([]));
         return true;
     }, CancellationToken.None);
 
@@ -560,7 +560,7 @@ public sealed partial class TestesDaJanela : IDisposable
         f.Copiar();
         var central = Central();
         var avisos = new List<string>();
-        central.Avisou += (_, texto, importante) => { if (importante) lock (avisos) avisos.Add(texto); };
+        central.Avisos.Avisou += (_, texto, importante) => { if (importante) lock (avisos) avisos.Add(texto); };
         var janela = new JanelaPrincipal(central);
         janela.Show();
         await Esperar(janela, () => Textos(janela).Any(t => t.StartsWith("Hoje")));

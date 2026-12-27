@@ -96,12 +96,12 @@ public sealed partial class TelaDoMundo : UserControl
         });
     }
 
-    async Task CopiarAgora() => await _janela.Tentar("A cópia não foi feita", async () =>
+    async Task CopiarAgora() => await _janela.Tentar(Avisos.SemCopia, async () =>
     {
         var r = (await _central.Copiar(Motivo.Manual, soEste: _item.Pasta)).Single();
         if (r.Situacao == Situacao.Falhou) throw new Falha(r.Texto);
         if (r.Situacao == Situacao.Igual) await _janela.Avisar("Já está em dia", "Nada mudou neste mundo desde a última cópia.");
-        if (r.FalhaExtra != "") await _janela.Avisar("A nuvem ficou sem a cópia", $"A cópia principal está pronta e conferida. {r.FalhaExtra}");
+        if (r.FalhaExtra != "") await _janela.Avisar(Avisos.SemNuvem, $"A cópia principal está pronta e conferida. {r.FalhaExtra}");
     });
 
     // ---------- As camadas ----------
