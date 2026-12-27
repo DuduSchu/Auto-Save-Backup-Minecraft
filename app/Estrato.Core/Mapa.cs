@@ -56,4 +56,16 @@ public sealed class Mapa
         }
         return soma;
     }
+
+    /// <summary>Quantos chunks da cópia não existem mais. O jogo nunca apaga chunks por conta própria.</summary>
+    public static int Sumidos(Mapa agora, Mapa antes)
+    {
+        var soma = 0;
+        foreach (var (p, velhas) in antes.Regioes)
+        {
+            var datas = agora.Regioes.GetValueOrDefault(p);
+            for (var i = 0; i < velhas.Length; i++) if (velhas[i] != 0 && (datas?[i] ?? 0) == 0) soma++;
+        }
+        return soma;
+    }
 }

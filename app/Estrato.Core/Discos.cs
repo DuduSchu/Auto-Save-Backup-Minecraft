@@ -8,11 +8,15 @@ public static class Discos
 {
     const long Folga = 50L << 20;   // sobra mínima, para não encher o disco até o fim
 
+    static string Raiz(string pasta) => Path.GetPathRoot(Path.GetFullPath(pasta))!;
+
+    /// <summary>O disco desta pasta está disponível agora? A pasta em si pode ainda não existir.</summary>
+    public static bool Ligado(string pasta) => Directory.Exists(Raiz(pasta));
+
     public static void ExigirLigado(string pasta, TipoDeFalha tipo = TipoDeFalha.Geral)
     {
-        var raiz = Path.GetPathRoot(Path.GetFullPath(pasta))!;
-        if (!Directory.Exists(raiz))
-            throw new Falha($"O disco {raiz} não está disponível. Se for externo, conecte-o; se for da nuvem, abra o aplicativo dela.", tipo);
+        if (!Ligado(pasta))
+            throw new Falha($"O disco {Raiz(pasta)} não está disponível. Se for externo, conecte-o; se for da nuvem, abra o aplicativo dela.", tipo);
     }
 
     /// <param name="onde">Completa a frase "Falta espaço ...", como "no disco do jogo".</param>
@@ -20,7 +24,7 @@ public static class Discos
     {
         if (pasta.StartsWith(@"\\")) return;   // pasta de rede: o Windows não informa por aqui
         var preciso = bytes + Folga;
-        var livre = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(pasta))!).AvailableFreeSpace;
+        var livre = new DriveInfo(Raiz(pasta)).AvailableFreeSpace;
         if (livre < preciso) throw new Falha($"Falta espaço {onde}: preciso de {Arquivos.Tamanho(preciso)} e há {Arquivos.Tamanho(livre)} livres.");
     }
 
@@ -28,7 +32,7 @@ public static class Discos
     public static bool MesmoDisco(string a, string b)
     {
         if (!OperatingSystem.IsWindows()) return false;
-        var (ra, rb) = (Path.GetPathRoot(Path.GetFullPath(a))!, Path.GetPathRoot(Path.GetFullPath(b))!);
+        var (ra, rb) = (Raiz(a), Raiz(b));
         return Arquivos.MesmoCaminho(ra, rb) || Numero(ra) is { } n && n == Numero(rb);
     }
 

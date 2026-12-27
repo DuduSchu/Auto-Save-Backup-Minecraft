@@ -158,6 +158,8 @@ public sealed class JanelaPrincipal : Window
     {
         Protecoes.Protegido => ($"Cópia de {DiaEHora(i.Copias[0].Data)}", i.Copias[0].Boa ? Apagado : Ouro),
         Protecoes.SemCopia => ("Ainda sem cópia", Ouro),
+        Protecoes.SemDisco => ("Disco das cópias desligado", Ouro),
+        Protecoes.Quebrado => ("O arquivo principal sumiu", Perigo),
         Protecoes.Apagado => ("Saiu do jogo, cópia guardada", Perigo),
         _ => ("Fora da cópia automática", Apagado),
     };

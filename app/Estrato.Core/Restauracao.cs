@@ -12,6 +12,7 @@ public sealed class Restauracao(Func<bool> jogoAberto)
     const string Diario = "em_andamento.json";          // mesmo nome e formato da ferramenta em PowerShell
     const string DiarioDoRetorno = "retorno_em_andamento.json";
     const string DataLonga = "yyyy-MM-dd_HH-mm-ss-fff";
+    const string Preparando = "preparando_";
 
     sealed record Troca(string mundo, string guardado, string preparo);
 
@@ -35,7 +36,7 @@ public sealed class Restauracao(Func<bool> jogoAberto)
         Desfazer(trabalho);
 
         var marca = DateTime.Now.ToString(DataLonga);
-        var preparo = Path.Combine(trabalho, $"preparando_{marca}");
+        var preparo = Path.Combine(trabalho, Preparando + marca);
         var guardado = Path.Combine(trabalho, $"{Path.GetFileName(mundo)}_antes_{marca}");
         var terminou = false;
         try
@@ -115,7 +116,7 @@ public sealed class Restauracao(Func<bool> jogoAberto)
         void ExigirNomeLivre() { if (ProblemaNoNome(nome, NomesUsados(saves, ajustes)) is { } p) throw new Falha(p); }
         ExigirNomeLivre();
         var trabalho = Trabalho(saves);
-        var preparo = Path.Combine(trabalho, $"preparando_{DateTime.Now.ToString(DataLonga)}");
+        var preparo = Path.Combine(trabalho, Preparando + DateTime.Now.ToString(DataLonga));
         try
         {
             Directory.CreateDirectory(preparo);
@@ -159,13 +160,29 @@ public sealed class Restauracao(Func<bool> jogoAberto)
         finally { Desfazer(trabalho); }   // se parou no meio, recoloca o mundo atual; se deu certo, só limpa a anotação
     }
 
-    /// <summary>Se uma troca parou no meio (queda de luz), recoloca o mundo. Responde quais voltaram.</summary>
+    /// <summary>
+    /// Se uma troca parou no meio (queda de luz), recoloca o mundo. Responde quais voltaram.
+    /// Também tira as extrações que ficaram pela metade: vieram de uma cópia, que continua intacta.
+    /// </summary>
     public static List<string> DesfazerPendencias(Ajustes ajustes)
     {
         var devolvidos = new List<string>();
         foreach (var saves in ajustes.PastasDeMundos(todas: true).Select(s => Arquivos.CaminhoReal(s)).Distinct())
+        {
             if (Desfazer(Trabalho(saves)) is { } nome) devolvidos.Add(nome);
+            LimparPreparos(Trabalho(saves));
+        }
         return devolvidos;
+    }
+
+    // Só as do próprio programa, pelo nome e pela data, e com mais de um dia: nenhuma extração demora tanto
+    static void LimparPreparos(string trabalho)
+    {
+        if (!Directory.Exists(trabalho)) return;
+        foreach (var pasta in Directory.GetDirectories(trabalho, Preparando + "*"))
+            if (DateTime.TryParseExact(Path.GetFileName(pasta)[Preparando.Length..], DataLonga, null, System.Globalization.DateTimeStyles.None, out var d) && (DateTime.Now - d).TotalDays > 1)
+                try { Directory.Delete(pasta, true); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // fica para a próxima vez
     }
 
     static string? Desfazer(string trabalho)
@@ -181,7 +198,7 @@ public sealed class Restauracao(Func<bool> jogoAberto)
             // Só os nomes valem; as pastas têm de estar aqui dentro
             var guardado = Path.Combine(trabalho, Path.GetFileName(t.guardado));
             var preparo = Path.Combine(trabalho, Path.GetFileName(t.preparo));
-            if (!Path.IsPathRooted(t.mundo) || Path.GetFileName(t.guardado) == "" || (nome == Diario && !Path.GetFileName(preparo).StartsWith("preparando_")))
+            if (!Path.IsPathRooted(t.mundo) || Path.GetFileName(t.guardado) == "" || (nome == Diario && !Path.GetFileName(preparo).StartsWith(Preparando)))
                 throw new Falha($"Uma restauração anterior parou no meio e a anotação está ilegível. Nada foi alterado. Confira os mundos guardados em {trabalho}.");
             if (!Directory.Exists(t.mundo) && Directory.Exists(guardado)) { Mover(guardado, t.mundo); devolvido = Path.GetFileName(t.mundo); }
             if (nome == Diario && Directory.Exists(preparo)) Directory.Delete(preparo, true);

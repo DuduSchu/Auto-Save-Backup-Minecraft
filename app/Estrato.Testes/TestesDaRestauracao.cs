@@ -160,6 +160,18 @@ public sealed class TestesDaRestauracao : IDisposable
     }
 
     [Fact]
+    public void Extracao_que_parou_no_meio_sai_depois_de_um_dia()
+    {
+        f.Mundo();
+        string Criar(string nome) { var p = Path.Combine(Trabalho, nome); Directory.CreateDirectory(p); File.WriteAllText(Path.Combine(p, "x"), "x"); return p; }
+        var velha = Criar($"preparando_{DateTime.Now.AddDays(-2):yyyy-MM-dd_HH-mm-ss-fff}");
+        string[] ficam = [Criar($"preparando_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}"), Criar("preparando_outra coisa"), Criar("Consolidado_antes_2026-01-01_10-00-00-000")];
+        Assert.Empty(Restauracao.DesfazerPendencias(f.Ajustes));
+        Assert.False(Directory.Exists(velha));
+        Assert.All(ficam, p => Assert.True(File.Exists(Path.Combine(p, "x"))));   // o mundo guardado nunca é apagado
+    }
+
+    [Fact]
     public void Anotacao_ilegivel_nao_apaga_nada()
     {
         f.Mundo();

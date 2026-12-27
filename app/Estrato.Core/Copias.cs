@@ -14,6 +14,7 @@ public sealed record Copia
     public string Nota { get; init; } = "";
     public string Problema { get; init; } = "";      // preenchido se nem deu para abrir
     public Manifesto Manifesto { get; init; } = new();
+    public Momento? Momento { get; init; }           // até onde a pessoa tinha chegado; nada se o mundo não tem estatísticas
     public string Nome => Path.GetFileName(Arquivo);
     public bool Boa => Problema == "" && !Manifesto.suspeita;
 }
@@ -86,7 +87,9 @@ public sealed class Deposito
                 try
                 {
                     var info = new FileInfo(arquivo);
-                    copia = copia with { Tamanho = info.Length, Manifesto = ManifestoDe(info) };
+                    copia = copia with { Tamanho = info.Length };
+                    var (manifesto, momento) = DadosDe(info);
+                    copia = copia with { Manifesto = manifesto, Momento = momento };
                 }
                 catch (FileNotFoundException) { continue; }   // outra tarefa acabou de tirar ou fixar esta cópia
                 catch (Exception e) when (Falha.Prevista(e) || e is InvalidDataException)
@@ -99,13 +102,14 @@ public sealed class Deposito
 
     // Uma cópia pronta nunca muda, então basta abrir o zip uma vez. Isso também evita que a nuvem
     // baixe de volta um arquivo só para montar a lista.
-    static readonly ConcurrentDictionary<string, (long Tamanho, DateTime Gravado, Manifesto Dados)> s_lidos = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, (long Tamanho, DateTime Gravado, (Manifesto, Momento?) Dados)> s_lidos = new(StringComparer.OrdinalIgnoreCase);
 
-    static Manifesto ManifestoDe(FileInfo arquivo)
+    static (Manifesto, Momento?) DadosDe(FileInfo arquivo)
     {
         if (s_lidos.TryGetValue(arquivo.FullName, out var lido) && lido.Tamanho == arquivo.Length && lido.Gravado == arquivo.LastWriteTimeUtc) return lido.Dados;
         using var zip = FormatoDaCopia.Abrir(arquivo.FullName);
-        var dados = ComVersao(zip, FormatoDaCopia.LerManifesto(zip));
+        var manifesto = ComVersao(zip, FormatoDaCopia.LerManifesto(zip));
+        var dados = (manifesto, Momento.DaCopia(zip, manifesto.mundo));
         s_lidos[arquivo.FullName] = (arquivo.Length, arquivo.LastWriteTimeUtc, dados);
         return dados;
     }

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
+using System.Text.Json;
 using Estrato.Core;
 
 namespace Estrato.Testes;
@@ -34,7 +35,7 @@ public sealed class Fabrica : IDisposable
         return pasta;
     }
 
-    public static void Level(string pasta, string nome, string versao, int dados, long dia = 342)
+    public static void Level(string pasta, string nome, string versao, int dados, long dia = 342, long? semente = null)
     {
         using var m = new MemoryStream();
         void Nome(byte tipo, string n) { m.WriteByte(tipo); Texto(n); }
@@ -48,6 +49,7 @@ public sealed class Fabrica : IDisposable
         Nome(1, "hardcore"); m.WriteByte(0);
         Nome(4, "DayTime"); Long(dia * 24000 + 500);
         Nome(4, "LastPlayed"); Long(new DateTimeOffset(2026, 12, 24, 19, 30, 0, TimeSpan.FromHours(-3)).ToUnixTimeMilliseconds());
+        if (semente is { } s) { Nome(10, "WorldGenSettings"); Nome(4, "seed"); Long(s); m.WriteByte(0); }
         Nome(9, "ScoreboardData"); m.WriteByte(0); Int(0);
         Nome(12, "Vetor"); Int(3); Long(1); Long(2); Long(3);
         Nome(10, "Version"); Nome(8, "Name"); Texto(versao); m.WriteByte(0);
@@ -55,6 +57,20 @@ public sealed class Fabrica : IDisposable
         using var f = File.Create(Path.Combine(pasta, "level.dat"));
         using var g = new GZipStream(f, CompressionLevel.Fastest);
         g.Write(m.ToArray());
+    }
+
+    /// <summary>O que o jogo anota sobre o jogador. O Minecraft 26.1 mudou estes arquivos para a pasta players.</summary>
+    public static void Progresso(string pasta, double horas, int mortes = 0, string[]? conquistas = null, string jogador = "a", bool pastasNovas = false)
+    {
+        void Gravar(string lugar, object dados) => File.WriteAllText(
+            Path.Combine(Directory.CreateDirectory(Path.Combine(pasta, pastasNovas ? "players" : "", lugar)).FullName, jogador + ".json"), JsonSerializer.Serialize(dados));
+        Gravar("stats", new { stats = new Dictionary<string, object> { ["minecraft:custom"] = new Dictionary<string, long>
+            { ["minecraft:play_time"] = (long)Math.Round(horas * 3600 * Momento.TicksPorSegundo), ["minecraft:deaths"] = mortes } } });
+        if (conquistas is null) return;
+        var todas = conquistas.Select(c => "minecraft:" + c).Concat(["minecraft:story/root", "minecraft:recipes/tools/axe", "mod:story/x"]).ToDictionary(c => c, object (_) => new { done = true });
+        todas["minecraft:story/form_obsidian"] = new { done = false };   // começada, mas não concluída
+        todas["DataVersion"] = 4671;
+        Gravar("advancements", todas);
     }
 
     /// <summary>Região válida: cada chunk ocupa um setor com dados que não se comprimem.</summary>

@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 
 namespace Estrato.Core;
 
@@ -16,7 +15,8 @@ public sealed record FichaDoMundo
     public bool Hardcore { get; init; }
     public long? Dia { get; init; }
     public DateTime? UltimaVez { get; init; }
-    public double? HorasJogadas { get; init; }
+    public Momento? Momento { get; init; }
+    public double? HorasJogadas => Momento?.Horas;
 }
 
 public static class Mundos
@@ -30,12 +30,22 @@ public static class Mundos
             foreach (var saves in Arquivos.Expandir(fonte.Caminho))
                 foreach (var pasta in Directory.GetDirectories(saves))
                 {
-                    if (!File.Exists(Path.Combine(pasta, "level.dat")) && !File.Exists(Path.Combine(pasta, "level.dat_old"))) continue;
+                    if (!TemLevel(pasta)) continue;
                     var real = Arquivos.CaminhoReal(pasta);   // o mesmo mundo por dois caminhos entra uma vez só
                     if (vistos.Add(real)) mundos.Add(new Mundo(Path.GetFileName(pasta), real, fonte.Nome));
                 }
         return mundos;
     }
+
+    static bool TemLevel(string pasta) => File.Exists(Path.Combine(pasta, "level.dat")) || File.Exists(Path.Combine(pasta, "level.dat_old"));
+
+    /// <summary>
+    /// Este mundo deveria estar protegido, mas perdeu o level.dat? O jogo o tira da lista, como se não existisse,
+    /// e a cópia automática não o encontra. Só vale perguntar de um mundo que já teve cópia.
+    /// </summary>
+    public static bool PerdeuOLevel(Ajustes ajustes, string pasta) =>
+        Directory.Exists(pasta) && !TemLevel(pasta) && Directory.EnumerateFileSystemEntries(pasta).Any() && !ajustes.EstaFora(pasta)
+        && ajustes.PastasDeMundos().Any(s => Arquivos.MesmoCaminho(Arquivos.CaminhoReal(s), Path.GetDirectoryName(pasta)!));
 
     /// <summary>
     /// O Minecraft Java trava o session.lock enquanto o mundo está aberto.
@@ -80,7 +90,7 @@ public static class Mundos
             try
             {
                 using var f = Arquivos.Ler(Path.Combine(pasta, nome));
-                return FichaDe(Nbt.Ler(f)) with { HorasJogadas = Horas(pasta) };
+                return FichaDe(Nbt.Ler(f)) with { Momento = Momento.DoMundo(pasta) };
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { }
         return new FichaDoMundo { Titulo = Path.GetFileName(pasta) };
@@ -102,27 +112,6 @@ public static class Mundos
             Dia = Numero("DayTime") is { } t and >= 0 ? t / 24000 : null,
             UltimaVez = Numero("LastPlayed") is { } ms and > 0 and < 253402300799999 ? DateTimeOffset.FromUnixTimeMilliseconds(ms).LocalDateTime : null,
         };
-    }
-
-    // O tempo de jogo fica nas estatísticas do jogador, em "ticks" (20 por segundo)
-    static double? Horas(string pasta)
-    {
-        long maior = 0;
-        foreach (var lugar in new[] { "stats", Path.Combine("players", "stats") })
-        {
-            var stats = Path.Combine(pasta, lugar);
-            if (!Directory.Exists(stats)) continue;
-            foreach (var arquivo in Directory.GetFiles(stats, "*.json"))
-                try
-                {
-                    using var json = JsonDocument.Parse(File.ReadAllText(arquivo));
-                    if (json.RootElement.TryGetProperty("stats", out var s) && s.TryGetProperty("minecraft:custom", out var c))
-                        foreach (var nome in new[] { "minecraft:play_time", "minecraft:play_one_minute" })
-                            if (c.TryGetProperty(nome, out var v) && v.TryGetInt64(out var ticks)) maior = Math.Max(maior, ticks);
-                }
-                catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException) { }
-        }
-        return maior > 0 ? maior / 72000.0 : null;
     }
 }
 

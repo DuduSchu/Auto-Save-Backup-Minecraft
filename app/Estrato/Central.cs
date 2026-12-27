@@ -99,6 +99,8 @@ public sealed class Central
         finally
         {
             _parar = null;
+            // Copiar um mundo grande usa centenas de MB, e o programa fica aberto o dia todo: devolve ao Windows
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive);
             _umaPorVez.Release();
             Andou?.Invoke(null);
             if (avisar) Mudou?.Invoke();
@@ -126,6 +128,8 @@ public sealed class Central
         {
             var resultados = new Protecao(Ajustes).Copiar(motivo, minutos, sessao, soEste, progresso, parar);
             foreach (var r in resultados) Contar(r, motivo);
+            ContarDaNuvem(resultados, motivo);
+            if (soEste is null) ProcurarQuebrados();
             return resultados;
         }
         catch (Exception e) when (Falha.Prevista(e))
@@ -136,12 +140,42 @@ public sealed class Central
         }
     });
 
-    string _ultimaFalha = "";
-    void AvisarFalha(string texto)   // a mesma falha repetida avisa uma vez só
+    readonly HashSet<string> _falhas = [];   // as que já foram avisadas desde a última cópia que deu certo
+    void AvisarFalha(string texto)   // a mesma falha repetida avisa uma vez só, mesmo que mude um número, como o do espaço livre
     {
-        if (_ultimaFalha == texto) return;
-        _ultimaFalha = texto;
-        Avisou?.Invoke("A cópia não foi feita", texto, true);
+        if (_falhas.Add(string.Concat(texto.Where(c => !char.IsDigit(c))))) Avisou?.Invoke("A cópia não foi feita", texto, true);
+    }
+
+    bool _nuvemFalhando;
+    // A cópia fora do computador pode parar sem ninguém notar: avisa quando começa a falhar, e não a cada tentativa
+    void ContarDaNuvem(List<Resultado> resultados, Motivo motivo)
+    {
+        if (resultados.FirstOrDefault(r => r.FalhaExtra != "") is not { } falha)
+        {
+            if (resultados.Any(r => r.Situacao != Situacao.Falhou)) _nuvemFalhando = false;
+        }
+        else if (motivo != Motivo.Manual && !_nuvemFalhando)   // na cópia manual, quem pediu já vê a resposta
+        {
+            _nuvemFalhando = true;
+            Avisou?.Invoke("A nuvem ficou sem a cópia", $"A cópia de {falha.Mundo.Nome} no computador está boa. {falha.FalhaExtra}", true);
+        }
+    }
+
+    readonly HashSet<string> _quebrados = new(StringComparer.OrdinalIgnoreCase);
+    void ProcurarQuebrados()
+    {
+        try
+        {
+            var agora = Acervo.Quebrados(Ajustes);
+            _quebrados.IntersectWith(agora);
+            foreach (var nome in agora.Where(_quebrados.Add).Select(p => Path.GetFileName(p)))
+            {
+                var texto = "O arquivo principal deste mundo (level.dat) sumiu, e o Minecraft não o mostra mais. Abra o Estrato e volte para uma cópia.";
+                Diario.Anotar(Diario.Tipo.Aviso, $"{nome}: {texto}");
+                Avisou?.Invoke(nome, texto, true);
+            }
+        }
+        catch (Exception e) when (Falha.Prevista(e)) { }   // as cópias já foram feitas; procura de novo na próxima vez
     }
 
     void Contar(Resultado r, Motivo motivo)
@@ -150,7 +184,7 @@ public sealed class Central
         switch (r.Situacao)
         {
             case Situacao.Copiou:
-                _ultimaFalha = "";
+                _falhas.Clear();
                 Diario.Anotar(r.Aviso == "" ? Diario.Tipo.Copia : Diario.Tipo.Aviso, $"{nome}: {r.Texto}{(r.Aviso == "" ? "" : " " + r.Aviso)}");
                 if (r.Aviso != "") Avisou?.Invoke(nome, r.Aviso, true);
                 else if (motivo != Motivo.Manual) Avisou?.Invoke("Nova camada guardada", $"{nome}. {r.Texto}", false);
@@ -192,7 +226,12 @@ public sealed class Central
 
     public Task<bool> Conferir(Copia copia, string mundo) => Sozinho((progresso, parar) =>
     {
-        FormatoDaCopia.Conferir(copia.Arquivo, progresso, parar);
+        try { FormatoDaCopia.Conferir(copia.Arquivo, progresso, parar); }
+        catch (Exception e) when (Falha.Prevista(e) || e is InvalidDataException)
+        {
+            Diario.Anotar(Diario.Tipo.Erro, $"{mundo}: a cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} não passou na conferência. {e.Message}");
+            throw;
+        }
         Diario.Anotar(Diario.Tipo.Info, $"{mundo}: conferi a cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} e ela está íntegra.");
         return true;
     });

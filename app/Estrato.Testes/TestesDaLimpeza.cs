@@ -75,6 +75,21 @@ public sealed class TestesDaLimpeza : IDisposable
     }
 
     [Fact]
+    public void Quem_recomeca_nao_perde_dias_que_ja_tinha()
+    {
+        Assert.Equal(0, Limpeza.DiasJaGuardados(f.Destino));   // a pasta ainda nem existe
+        var mundo = f.Mundo();
+        f.Ajustes.DiasGuardados = 30;
+        for (var dia = 8; dia >= 1; dia--)
+        {
+            Fabrica.Jogar(mundo, dia);
+            f.Copiar();
+            Fabrica.Envelhecer(f.Copias().First(c => c.Data.Date == DateTime.Today), DateTime.Today.AddDays(-dia));
+        }
+        Assert.Equal(8, Limpeza.DiasJaGuardados(f.Destino));
+    }
+
+    [Fact]
     public void A_previsao_mostra_o_que_sai_e_nao_apaga()
     {
         MundoComCopias("Consolidado", 1, 2, 3, 4);
