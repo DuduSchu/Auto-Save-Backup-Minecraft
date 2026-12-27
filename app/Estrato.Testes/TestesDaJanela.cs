@@ -487,8 +487,9 @@ public sealed partial class TestesDaJanela : IDisposable
         Assert.Equal(5, central.Ajustes.DiasGuardados);
         Fotografar(janela, "limite");
         Clicar(Botao(janela, "Cancelar"));
-        await Task.Delay(100);
-        Assert.Equal((5, 5.0), (central.Ajustes.DiasGuardados, Campo().Valor));
+        // A tela é refeita ao cancelar: espera o campo novo ficar pronto, por mais ocupado que o computador esteja
+        await Esperar(janela, () => !Pergunta("2 cópias vão ser apagadas") && Campo().Valor == 5 && Campo().GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible));
+        Assert.Equal(5, central.Ajustes.DiasGuardados);
 
         // Aceitar grava, mas não apaga na hora
         for (var i = 0; i < 2; i++) await Apertar(janela, Botao(Campo(), "−"));
@@ -505,8 +506,7 @@ public sealed partial class TestesDaJanela : IDisposable
         Tempo().IsChecked = true;
         await Esperar(janela, () => Pergunta("1 cópia vai ser apagada"));
         Clicar(Botao(janela, "Cancelar"));
-        await Task.Delay(100);
-        Assert.False(Tempo().IsChecked);
+        await Esperar(janela, () => !Pergunta("1 cópia vai ser apagada") && Tempo().IsChecked == false);
         Tempo().IsChecked = true;
         await Esperar(janela, () => Pergunta("1 cópia vai ser apagada"));
         Clicar(Botao(janela, "Mudar o limite"));
