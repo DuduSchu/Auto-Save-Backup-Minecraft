@@ -53,6 +53,7 @@ public sealed class Aplicativo : Application
                 central.Diario.Anotar(Diario.Tipo.Erro, $"Erro inesperado na janela; a cópia automática continua ligada. {e.Exception.Message}");
             };
             central.Avisou += (titulo, texto, importante) => Dispatcher.UIThread.Post(() => AvisoFlutuante.Mostrar(titulo, texto, importante, Mostrar));
+            central.Resolveu += titulo => Dispatcher.UIThread.Post(() => AvisoFlutuante.Fechar(titulo));
             CriarBandeja(central);
             s_unica?.Escutar(() => Dispatcher.UIThread.Post(Mostrar), () => Dispatcher.UIThread.Post(() => _ = Sair(central)));
             if (!s_escondido || !central.Ajustes.Configurado) Mostrar();
@@ -96,8 +97,9 @@ public sealed class Aplicativo : Application
                     try
                     {
                         var r = await central.Copiar(Motivo.Manual);
-                        AvisoFlutuante.Mostrar(r.Any(x => x.Situacao == Situacao.Falhou) ? "Algum mundo ficou sem cópia" : "Cópias em dia",
-                            Resumir(r), r.Any(x => x.Situacao == Situacao.Falhou), Mostrar);
+                        var (falhou, semNuvem) = (r.Any(x => x.Situacao == Situacao.Falhou), r.Any(x => x.FalhaExtra != ""));
+                        AvisoFlutuante.Mostrar(r.Count == 0 ? "Nenhum mundo para copiar" : falhou ? "Algum mundo ficou sem cópia" : semNuvem ? "A nuvem ficou sem a cópia" : "Cópias em dia",
+                            Resumir(r), falhou || semNuvem, Mostrar);
                     }
                     catch (OperationCanceledException) { }
                     catch (Exception e) when (Falha.Prevista(e)) { AvisoFlutuante.Mostrar("A cópia não foi feita", e.Message, true, Mostrar); }
@@ -112,10 +114,12 @@ public sealed class Aplicativo : Application
 
     public static string Resumir(List<Resultado> r)
     {
+        if (r.Count == 0) return "Não achei nenhum mundo ligado em Ajustes. As cópias que você já tem continuam guardadas.";
         var falhou = r.FirstOrDefault(x => x.Situacao == Situacao.Falhou);
         if (falhou is not null) return $"{falhou.Mundo.Nome}: {falhou.Texto}";
         var n = r.Count(x => x.Situacao == Situacao.Copiou);
-        return n switch { 0 => "Nada mudou desde a última cópia.", 1 => "1 mundo copiado e conferido.", _ => $"{n} mundos copiados e conferidos." };
+        var texto = n switch { 0 => "Nada mudou desde a última cópia.", 1 => "1 mundo copiado e conferido.", _ => $"{n} mundos copiados e conferidos." };
+        return r.FirstOrDefault(x => x.FalhaExtra != "") is { } nuvem ? $"No computador: {texto} Na nuvem: {nuvem.FalhaExtra}" : texto;
     }
 
     // Se houver uma cópia ou restauração em andamento, espera terminar antes de fechar

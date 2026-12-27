@@ -17,6 +17,7 @@ Vigia            percebe que o jogo e o launcher fecharam
             ├─ RegraDaEspera    sessão curta ou mudança pequena? então pula
             ├─ Deposito.Guardar grava com nome provisório, confere, e só então vira .zip
             │    └─ FormatoDaCopia   grava e relê o zip
+            ├─ Sumico           o terreno encolheu ou a pasta tem outro mundo? então fixa a cópia anterior
             └─ Limpeza          escolhe quais cópias antigas saem
 ```
 
@@ -31,7 +32,10 @@ Vigia            percebe que o jogo e o launcher fecharam
 | **Cópia** | Um `.zip` pronto e conferido. **Boa** = pôde ser lida e não é suspeita. |
 | **Suspeita** | Cópia feita após uma queda de luz ou com o mundo danificado. Nunca faz outra ser apagada. |
 | **Fixada** | Cópia na subpasta `Fixadas`, onde a limpeza não chega. |
+| **Quebrado** | Mundo que perdeu o `level.dat`: a pasta existe, mas o jogo não o mostra e ninguém o copia. |
 | **Fora** | Mundo que a pessoa tirou da cópia automática. |
+| **Momento** | Até onde a pessoa chegou no mundo: tempo de jogo, mortes e conquistas. Vem dos arquivos do jogo, no mundo ou dentro da cópia. |
+| **Passagem** | O que aconteceu entre dois momentos, já em palavras. |
 | **Acervo** | Os mundos do jogo junto com todas as cópias, como a janela mostra. |
 
 ## Cada regra mora em um lugar só
@@ -41,10 +45,13 @@ Vigia            percebe que o jogo e o launcher fecharam
 | Quais mundos e pastas entram | `Ajustes` (`EstaFora`, `PastasDeMundos`, `Destinos`) |
 | Quando pular uma cópia automática | `RegraDaEspera` |
 | Quais cópias antigas saem | `Limpeza` |
+| Quando o mundo encolheu ou foi trocado | `Sumico`, que perdoa quem acabou de voltar no tempo (`Deposito.Voltou`) |
+| O que as camadas contam sobre o jogo | `Momento` e `Passagem` |
 | Como uma cópia nova é gravada com segurança | `Deposito.Guardar` |
 | O que há dentro do zip | `FormatoDaCopia` |
 | Disco desligado ou sem espaço | `Discos` |
 | A lista de mundos, fixar, anotar e excluir | `Acervo` |
+| Quando um aviso aparece, se repete ou some | `Central` (`AvisarFalha`, `Resolver`, `ContarDaNuvem`) |
 | Quais erros são normais e viram mensagem | `Falha.Prevista` |
 
 ## O que não pode mudar

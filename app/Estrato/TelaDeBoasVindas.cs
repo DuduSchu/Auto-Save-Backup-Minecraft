@@ -86,6 +86,8 @@ public sealed class TelaDeBoasVindas : UserControl
             await Task.Run(() =>
             {
                 Directory.CreateDirectory(_a.Destino);
+                // A pasta já tem cópias de antes, talvez de um Windows que foi formatado: guarda pelo menos os dias que já estão lá
+                _a.DiasGuardados = Math.Max(_a.DiasGuardados, Limpeza.DiasJaGuardados(_a.Destino));
                 if (!OperatingSystem.IsWindows()) return;
                 Instalacao.Instalar(Environment.ProcessPath!);
                 Instalacao.IniciarComWindows(true);

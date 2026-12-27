@@ -21,6 +21,7 @@ public sealed class Central
     public event Action? Mudou;                          // a lista de mundos ou os ajustes mudaram
     public event Action<Progresso?>? Andou;              // nada = terminou
     public event Action<string, string, bool>? Avisou;   // título, texto, é importante?
+    public event Action<string>? Resolveu;               // o aviso com este título não vale mais
 
     public Central(string dados)
     {
@@ -52,12 +53,19 @@ public sealed class Central
                 Avisou?.Invoke("Mundo recolocado", $"A restauração de {nome} parou no meio. O mundo voltou a ser o de antes.", true);
             }
         }
-        catch (Exception e) when (Falha.Prevista(e)) { Diario.Anotar(Diario.Tipo.Erro, e.Message); }
+        catch (Exception e) when (Falha.Prevista(e))
+        {
+            Diario.Anotar(Diario.Tipo.Erro, e.Message);
+            Avisou?.Invoke("Restauração interrompida", e.Message, true);
+        }
 
         Vigia = new Vigia(Sonda, () => Ajustes, (motivo, minutos, sessao) => Copiar(motivo, minutos, sessao, null).GetAwaiter().GetResult(), _dados);
         Vigia.Avisou += t => Diario.Anotar(Diario.Tipo.Info, t);
+        Vigia.Falhou += t => { Diario.Anotar(Diario.Tipo.Erro, t); AvisarFalha("", t); };
         new Thread(() =>
         {
+            try { Restauracao.LimparPreparos(Ajustes); }
+            catch (Exception e) when (Falha.Prevista(e)) { }   // só libera espaço; tenta de novo na próxima vez
             while (true)
             {
                 if (Ajustes is { Configurado: true, CopiaAutomatica: true }) Vigia.Passo();
@@ -99,6 +107,8 @@ public sealed class Central
         finally
         {
             _parar = null;
+            // Copiar um mundo grande usa centenas de MB, e o programa fica aberto o dia todo: devolve ao Windows
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive);
             _umaPorVez.Release();
             Andou?.Invoke(null);
             if (avisar) Mudou?.Invoke();
@@ -125,32 +135,84 @@ public sealed class Central
         try
         {
             var resultados = new Protecao(Ajustes).Copiar(motivo, minutos, sessao, soEste, progresso, parar);
+            Resolver("");
             foreach (var r in resultados) Contar(r, motivo);
+            ContarDaNuvem(resultados, motivo);
+            if (soEste is null) ProcurarQuebrados();
             return resultados;
         }
         catch (Exception e) when (Falha.Prevista(e))
         {
             Diario.Anotar(Diario.Tipo.Erro, $"A cópia não foi feita. {e.Message}");
-            if (motivo != Motivo.Manual && e is not Falha { Tipo: TipoDeFalha.EmUso }) AvisarFalha(e.Message);
+            if (motivo != Motivo.Manual && e is not Falha { Tipo: TipoDeFalha.EmUso }) AvisarFalha("", e.Message);
             throw;
         }
     });
 
-    string _ultimaFalha = "";
-    void AvisarFalha(string texto)   // a mesma falha repetida avisa uma vez só
+    const string SemCopia = "A cópia não foi feita", SemNuvem = "A nuvem ficou sem a cópia";
+
+    // As falhas já avisadas, por mundo ("" = a cópia inteira). Cada uma avisa uma vez, até aquele mundo ficar em dia.
+    readonly Dictionary<string, string> _falhas = new(StringComparer.OrdinalIgnoreCase);
+
+    void AvisarFalha(string onde, string texto)
     {
-        if (_ultimaFalha == texto) return;
-        _ultimaFalha = texto;
-        Avisou?.Invoke("A cópia não foi feita", texto, true);
+        var igual = string.Concat(texto.Where(c => !char.IsDigit(c)));   // o espaço livre muda a cada tentativa, mas a falha é a mesma
+        lock (_falhas)
+        {
+            if (_falhas.GetValueOrDefault(onde) == igual) return;
+            _falhas[onde] = igual;
+        }
+        Avisou?.Invoke(SemCopia, texto, true);
+    }
+
+    void Resolver(string onde)
+    {
+        lock (_falhas) if (!_falhas.Remove(onde) || _falhas.Count > 0) return;
+        Resolveu?.Invoke(SemCopia);
+    }
+
+    int _nuvemFalhou;   // quantas vezes seguidas
+    // A cópia fora do computador pode parar sem ninguém notar. Avisa na segunda falha seguida, porque ao ligar o PC
+    // o aplicativo da nuvem demora a abrir, e a vigia tenta de novo um minuto depois. Na cópia manual, quem pediu já vê a resposta.
+    void ContarDaNuvem(List<Resultado> resultados, Motivo motivo)
+    {
+        if (resultados.FirstOrDefault(r => r.FalhaExtra != "") is { } falha)
+        {
+            if (motivo != Motivo.Manual && ++_nuvemFalhou == 2)
+                Avisou?.Invoke(SemNuvem, $"{falha.Mundo.Nome} está guardado no computador, mas não na nuvem. {falha.FalhaExtra}", true);
+        }
+        else if (resultados.Any(r => r.Situacao != Situacao.Falhou))
+        {
+            _nuvemFalhou = 0;
+            Resolveu?.Invoke(SemNuvem);
+        }
+    }
+
+    readonly HashSet<string> _quebrados = new(StringComparer.OrdinalIgnoreCase);
+    void ProcurarQuebrados()
+    {
+        try
+        {
+            var agora = Acervo.Quebrados(Ajustes);
+            _quebrados.IntersectWith(agora);
+            foreach (var nome in agora.Where(_quebrados.Add).Select(p => Path.GetFileName(p)))
+            {
+                var texto = "O arquivo principal deste mundo (level.dat) sumiu, e o Minecraft não o mostra mais. Abra o Estrato e volte para uma cópia.";
+                Diario.Anotar(Diario.Tipo.Aviso, $"{nome}: {texto}");
+                Avisou?.Invoke(nome, texto, true);
+            }
+        }
+        // As cópias já foram feitas; procura de novo na próxima vez
+        catch (Exception e) when (Falha.Prevista(e)) { Diario.Anotar(Diario.Tipo.Erro, $"Não consegui verificar se algum mundo perdeu o arquivo principal. {e.Message}"); }
     }
 
     void Contar(Resultado r, Motivo motivo)
     {
         var nome = r.Mundo.Nome;
+        if (r.Situacao != Situacao.Falhou) Resolver(r.Mundo.Pasta);
         switch (r.Situacao)
         {
             case Situacao.Copiou:
-                _ultimaFalha = "";
                 Diario.Anotar(r.Aviso == "" ? Diario.Tipo.Copia : Diario.Tipo.Aviso, $"{nome}: {r.Texto}{(r.Aviso == "" ? "" : " " + r.Aviso)}");
                 if (r.Aviso != "") Avisou?.Invoke(nome, r.Aviso, true);
                 else if (motivo != Motivo.Manual) Avisou?.Invoke("Nova camada guardada", $"{nome}. {r.Texto}", false);
@@ -158,11 +220,11 @@ public sealed class Central
             case Situacao.Pulou: Diario.Anotar(Diario.Tipo.Info, $"{nome}: sem cópia nova. {r.Texto} Conta para a próxima."); break;
             case Situacao.Falhou:
                 Diario.Anotar(Diario.Tipo.Erro, $"{nome}: a cópia não foi feita. {r.Texto}");
-                if (motivo != Motivo.Manual && !r.EmUso) AvisarFalha($"{nome}: {r.Texto}");
+                if (motivo != Motivo.Manual && !r.EmUso) AvisarFalha(r.Mundo.Pasta, $"{nome}: {r.Texto}");
                 break;
         }
         foreach (var c in r.Sairam) Diario.Anotar(Diario.Tipo.Info, $"{nome}: apaguei a cópia de {c.Data:dd/MM/yyyy 'às' HH:mm}, que passou do limite de dias.");
-        if (r.FalhaExtra != "") Diario.Anotar(Diario.Tipo.Erro, $"{nome}: a cópia principal está boa, mas a da nuvem falhou. {r.FalhaExtra}");
+        if (r.FalhaExtra != "") Diario.Anotar(Diario.Tipo.Erro, $"{nome}: está guardado no computador, mas não na nuvem. {r.FalhaExtra}");
     }
 
     public Task<string?> Restaurar(Copia copia, string mundo) => Sozinho((progresso, parar) =>
@@ -192,7 +254,12 @@ public sealed class Central
 
     public Task<bool> Conferir(Copia copia, string mundo) => Sozinho((progresso, parar) =>
     {
-        FormatoDaCopia.Conferir(copia.Arquivo, progresso, parar);
+        try { FormatoDaCopia.Conferir(copia.Arquivo, progresso, parar); }
+        catch (Exception e) when (Falha.Prevista(e) || e is InvalidDataException)
+        {
+            Diario.Anotar(Diario.Tipo.Erro, $"{mundo}: a cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} não passou na conferência. {e.Message}");
+            throw;
+        }
         Diario.Anotar(Diario.Tipo.Info, $"{mundo}: conferi a cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} e ela está íntegra.");
         return true;
     });

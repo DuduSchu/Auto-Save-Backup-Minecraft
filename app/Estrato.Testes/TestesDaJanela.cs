@@ -87,8 +87,11 @@ public sealed class TestesDaJanela : IDisposable
         var testes = f.Mundo("Testes", regioes: 1);
         var antigo = f.Mundo("Ilha perdida", regioes: 1);
         var dias = new[] { 9, 6, 4, 2, 1 };
+        var feitos = new[] { "story/iron_tools", "story/mine_diamond", "story/enter_the_nether", "nether/find_fortress", "adventure/trade", "story/enchant_item" };
+        var horas = new[] { 87, 89.6, 94.3, 95.1, 98.4 };
         for (var i = 0; i < dias.Length; i++)
         {
+            Fabrica.Progresso(mundo, horas[i], i / 2, feitos[..(new[] { 1, 1, 3, 3, 6 }[i])]);
             Explorar(mundo, (uint)(1000 + i), i, 26 + i * 3);
             if (i == 2) Fabrica.Level(mundo, "Consolidado", "1.21.11", 4671);
             new Protecao(f.Ajustes).Copiar(Motivo.Fechamento, 60, $"s{i}", i == 4 ? null : mundo);
@@ -103,6 +106,7 @@ public sealed class TestesDaJanela : IDisposable
         Directory.Delete(antigo, true);
         Fabrica.Jogar(testes, 3);
         Explorar(mundo, 1004, 4, 38);
+        Fabrica.Progresso(mundo, 99.1, 2, feitos);
         foreach (var r in Directory.GetFiles(Path.Combine(mundo, "region"), "r.[01].*.mca".Replace("[01]", "1")))
             File.WriteAllBytes(r, Fabrica.Regiao(9, 3000, i => i % 32 < 20 || i / 32 > 9));
 
@@ -113,6 +117,9 @@ public sealed class TestesDaJanela : IDisposable
         Fotografar(janela, "mundo");
         Assert.Contains("Consolidado", Textos(janela));
         Assert.Contains("Saiu do jogo, cópia guardada", Textos(janela));
+        // Cada camada conta o que foi jogado nela, e a do topo, o que ainda não tem cópia
+        foreach (var t in new[] { "42 min de jogo sem cópia", "3 h 18 min, 3 conquistas, 1 morte", "Fixada, 2 h 36 min de jogo", "87 h de jogo até aqui",
+            "Neste período, você achou uma fortaleza do Nether, encantou um item e negociou com um aldeão." }) Assert.Contains(t, Textos(janela));
 
         // Copiar agora
         var antes = f.Copias().Count;
@@ -147,6 +154,198 @@ public sealed class TestesDaJanela : IDisposable
         Fotografar(janela, "ajustes");
         janela.Close();
         return true;   // sem devolver algo, o Dispatch não esperaria o teste terminar
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Mundo_sem_o_arquivo_principal_explica_e_volta() => Sessao.Dispatch<bool>(async () =>
+    {
+        var mundo = f.Mundo("Consolidado", "1.21.10", 4556);
+        f.Copiar();
+        File.Delete(Path.Combine(mundo, "level.dat"));
+        var central = Central();
+        var janela = new JanelaPrincipal(central);
+        janela.Show();
+        await Esperar(janela, () => Textos(janela).Contains("O arquivo principal sumiu"));
+        Assert.Contains("Sem o arquivo principal", Textos(janela));
+        Fotografar(janela, "quebrado");
+
+        // A cópia automática segue e avisa uma vez só
+        var avisos = new List<string>();
+        central.Avisou += (titulo, texto, importante) => avisos.Add($"{titulo}|{importante}|{texto}");
+        await central.Copiar(Motivo.Fechamento, 60, "a");
+        await central.Copiar(Motivo.Fechamento, 60, "b");
+        Assert.StartsWith("Consolidado|True|O arquivo principal deste mundo (level.dat) sumiu", Assert.Single(avisos));
+
+        // Quem não quer mais o mundo consegue parar o aviso, e as cópias ficam
+        await Esperar(janela, () => !central.Ocupado);
+        Clicar(Botao(janela, "Parar de proteger"));
+        await Esperar(janela, () => Textos(janela).Contains("Parar de proteger este mundo?"));
+        Clicar(janela.GetVisualDescendants().OfType<Button>().Last(b => b.Content as string == "Parar de proteger"));
+        await Esperar(janela, () => Textos(janela).Contains("Fora da cópia automática"));
+        Assert.Empty(Acervo.Quebrados(central.Ajustes));
+        Assert.Single(f.Copias());
+
+        Clicar(Botao(janela, "Voltar para esta cópia"));
+        await Esperar(janela, () => Textos(janela).Contains("Voltar para esta cópia?"));
+        Clicar(Botao(janela, "Voltar"));
+        await Esperar(janela, () => Textos(janela).Contains("Pronto, pode jogar"));
+        Assert.True(File.Exists(Path.Combine(mundo, "level.dat")));
+        janela.Close();
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Voltar_para_uma_versao_antiga_diz_com_qual_abrir() => Sessao.Dispatch<bool>(async () =>
+    {
+        var mundo = f.Mundo("Consolidado", "1.21.10", 4556);
+        Fabrica.Progresso(mundo, 10);
+        f.Copiar();
+        Fabrica.Level(mundo, "Consolidado", "1.21.11", 4671);
+        Fabrica.Progresso(mundo, 12.5, 1);
+        var janela = new JanelaPrincipal(Central());
+        janela.Show();
+        await Esperar(janela, () => janela.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Voltar para esta cópia"));
+        Clicar(Botao(janela, "Voltar para esta cópia"));
+        await Esperar(janela, () => Textos(janela).Any(t => t.Contains("Você deixa para trás 2 h 30 min de jogo. O que você tem hoje não é apagado")));
+        Clicar(Botao(janela, "Voltar"));
+        await Esperar(janela, () => Textos(janela).Any(t => t.Contains("No launcher, escolha a 1.21.10 antes de abrir")));
+        Fotografar(janela, "versao");
+        janela.Close();
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Disco_desligado_nao_diz_que_nao_ha_copias() => Sessao.Dispatch<bool>(async () =>
+    {
+        var mundo = f.Mundo();
+        var central = Central();
+        var janela = new JanelaPrincipal(central);
+        janela.Show();
+        await Esperar(janela, () => Textos(janela).Contains("Nenhuma camada ainda"));
+        // Fora do Windows não há letras de disco: monta a tela com o mundo já nesse estado
+        janela.Content = new TelaDoMundo(central, janela, new("Consolidado", mundo, Protecoes.SemDisco, Mundos.LerFicha(mundo), [], true), null);
+        await Task.Delay(100);
+        Assert.Contains("O disco das cópias está desligado", Textos(janela));
+        Assert.DoesNotContain("Nenhuma camada ainda", Textos(janela));
+        janela.Close();
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Aviso_comum_nao_esconde_o_importante() => Sessao.Dispatch(() =>
+    {
+        AvisoFlutuante Mostrar(string titulo, bool importante) => AvisoFlutuante.Mostrar(titulo, "texto", importante, () => { });
+        var importante = Mostrar("O mundo encolheu", true);
+        var comum = Mostrar("Nova camada guardada", false);
+        var outro = Mostrar("Cópias em dia", false);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();   // sem espera: o aviso comum se fecha sozinho em 7 s
+        Assert.Equal((true, false, true), (importante.IsVisible, comum.IsVisible, outro.IsVisible));   // comum só dá lugar a comum
+        Assert.True(outro.Position.Y < importante.Position.Y, "o novo fica acima, sem cobrir");
+        var repetido = Mostrar("O mundo encolheu", true);
+        Assert.Equal((false, true), (importante.IsVisible, repetido.IsVisible));   // o mesmo aviso não se acumula
+        outro.Close();
+
+        // O problema passou: só o aviso dele sai. E muitos não saem da tela: ficam os mais novos
+        var falha = Mostrar("A cópia não foi feita", true);
+        AvisoFlutuante.Fechar("A cópia não foi feita");
+        Assert.Equal((true, false), (repetido.IsVisible, falha.IsVisible));
+        var muitos = Enumerable.Range(1, 6).Select(i => Mostrar($"Aviso {i}", true)).ToList();
+        Assert.False(repetido.IsVisible);
+        Assert.Equal([false, false, true, true, true, true], muitos.Select(a => a.IsVisible));
+        foreach (var a in muitos) a.Close();
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public async Task Nuvem_que_comeca_a_falhar_avisa_uma_vez()
+    {
+        var mundo = f.Mundo();
+        var bloqueio = Path.Combine(f.Raiz, "nuvem");
+        File.WriteAllText(bloqueio, "");   // um arquivo onde deveria haver uma pasta: gravar ali não funciona
+        f.Ajustes.DestinoExtra = Path.Combine(bloqueio, "Backups");
+        var central = Central();
+        var (avisos, resolvidos) = (new List<string>(), new List<string>());
+        central.Avisou += (titulo, _, importante) => { if (importante) avisos.Add(titulo); };
+        central.Resolveu += resolvidos.Add;
+        var r = await central.Copiar(Motivo.Fechamento, 60, "a");
+        Assert.NotEqual("", r[0].FalhaExtra);
+        Assert.Contains("Na nuvem: ", Aplicativo.Resumir(r));
+        Assert.Empty(avisos);   // ao ligar o PC, a nuvem pode só estar demorando
+        Fabrica.Jogar(mundo, 8);
+        await central.Copiar(Motivo.Fechamento, 60, "a");
+        await central.Copiar(Motivo.Fechamento, 60, "a");
+        Assert.Equal(["A nuvem ficou sem a cópia"], avisos);
+
+        // Voltou a funcionar: o aviso sai da tela. Falhou de novo: outro aviso
+        File.Delete(bloqueio);
+        Assert.Equal("", (await central.Copiar(Motivo.Fechamento, 60, "c"))[0].FalhaExtra);
+        Assert.Equal(["A nuvem ficou sem a cópia"], resolvidos);
+        Directory.Delete(bloqueio, true);
+        File.WriteAllText(bloqueio, "");
+        Fabrica.Jogar(mundo, 9);
+        await central.Copiar(Motivo.Fechamento, 60, "d");
+        await central.Copiar(Motivo.Fechamento, 60, "d");
+        Assert.Equal(2, avisos.Count);
+    }
+
+    [Fact]
+    public async Task Falha_de_cada_mundo_avisa_uma_vez_ate_se_resolver()
+    {
+        var mundos = new[] { f.Mundo("Mundo 1"), f.Mundo("Mundo 2") };
+        f.Mundo("Bom");
+        var central = Central();
+        // Um arquivo com o nome da pasta de cópias do mundo: criar a pasta não funciona
+        void Bloquear() { Directory.CreateDirectory(f.Destino); foreach (var m in mundos) File.WriteAllText(Path.Combine(f.Destino, Path.GetFileName(m)), ""); }
+        var (avisos, resolvidos) = (new List<string>(), new List<string>());
+        central.Avisou += (_, texto, importante) => { if (importante) avisos.Add(texto); };
+        central.Resolveu += resolvidos.Add;
+        Bloquear();
+        for (var i = 0; i < 3; i++) await central.Copiar(Motivo.Fechamento, 60, "a");   // "Bom" dá certo, e isso não faz os outros avisarem de novo
+        Assert.Equal(["Mundo 1", "Mundo 2"], avisos.Select(a => a[..7]).Order());   // nomes que só diferem no número
+
+        foreach (var m in mundos) File.Delete(Path.Combine(f.Destino, Path.GetFileName(m)));
+        await central.Copiar(Motivo.Fechamento, 60, "b");
+        Assert.Equal(["A cópia não foi feita"], resolvidos.Where(t => t.StartsWith("A cópia")));
+
+        // O destino inteiro some, volta sem nada novo para copiar e some de novo: avisa nas duas vezes
+        var ajustes = central.Ajustes.Clonar();
+        void Destino(string d) { var a = ajustes.Clonar(); a.Destino = d; a.Gravar(Path.Combine(f.Raiz, "dados", "ajustes.json")); central.Salvar(a); }
+        File.WriteAllText(Path.Combine(f.Raiz, "nada"), "");
+        avisos.Clear();
+        for (var i = 0; i < 2; i++)
+        {
+            Destino(Path.Combine(f.Raiz, "nada", "x"));
+            await Assert.ThrowsAnyAsync<Exception>(() => central.Copiar(Motivo.Fechamento, 60, "c"));
+            Destino(f.Destino);
+            Assert.All(await central.Copiar(Motivo.Fechamento, 60, "c"), r => Assert.Equal(Situacao.Igual, r.Situacao));
+        }
+        Assert.Equal(2, avisos.Count);
+    }
+
+    [Fact]
+    public void Restauracao_que_nao_deu_para_desfazer_avisa()
+    {
+        f.Mundo();
+        var trabalho = Directory.CreateDirectory(Path.Combine(f.Raiz, "jogo", Restauracao.PastaDeTrabalho)).FullName;
+        File.WriteAllText(Path.Combine(trabalho, "em_andamento.json"), "{ cortado");
+        f.Ajustes.CopiaAutomatica = false;
+        var central = Central();
+        var avisos = new List<string>();
+        central.Avisou += (titulo, _, importante) => avisos.Add($"{titulo} {importante}");
+        central.Vigiar();
+        Assert.Equal(["Restauração interrompida True"], avisos);
+    }
+
+    [Fact]
+    public Task Mundo_fora_da_protecao_nao_promete_copia() => Sessao.Dispatch<bool>(async () =>
+    {
+        f.Ajustes.TirarDaProtecao(f.Mundo());
+        var janela = new JanelaPrincipal(Central());
+        janela.Show();
+        await Esperar(janela, () => Textos(janela).Any(t => t.StartsWith("Este mundo está fora da cópia automática.")));
+        janela.Close();
+        Assert.StartsWith("Não achei nenhum mundo", Aplicativo.Resumir([]));
+        return true;
     }, CancellationToken.None);
 
     // Aperta e solta o botão do mouse sobre um controle, como uma pessoa faria
@@ -338,8 +537,7 @@ public sealed class TestesDaJanela : IDisposable
         janela.Close();
         var aviso = new AvisoFlutuante("Nova camada guardada", "Consolidado. Cópia conferida, 519 MB.", false, () => { });
         aviso.Show();
-        await Task.Delay(200);
-        Fotografar(aviso, "aviso");
+        Fotografar(aviso, "aviso");   // sem espera: o aviso comum se fecha em 7 s, e com o PC ocupado uma espera curta passa disso
         aviso.Close();
         return true;   // sem devolver algo, o Dispatch não esperaria o teste terminar
     }, CancellationToken.None);

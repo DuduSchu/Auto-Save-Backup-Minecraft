@@ -71,12 +71,13 @@ public sealed class Protecao(Ajustes ajustes)
         if (ultima is not null && ResumoDe(ultima) == antes.Resumo)
             return new(mundo, Situacao.Igual, "Nada mudou desde a última cópia.");
 
+        // Com o arquivo principal danificado, nenhuma sessão é curta demais para avisar
+        var levelBom = Mundos.LevelLegivel(mundo.Pasta);
         var espera = new RegraDaEspera(deposito, ajustes);
-        var pular = espera.MotivoParaPular(copias, antes, motivo, minutos, sessao);
+        var pular = levelBom ? espera.MotivoParaPular(copias, antes, motivo, minutos, sessao) : null;
         if (pular is not null) return new(mundo, Situacao.Pulou, pular);
 
         Discos.ExigirEspaco(deposito.Pasta, antes.Total, "na pasta das cópias");
-        var levelBom = Mundos.LevelLegivel(mundo.Pasta);
         var ficha = Mundos.LerFicha(mundo.Pasta);
 
         var agora = DateTime.Now;
@@ -109,10 +110,10 @@ public sealed class Protecao(Ajustes ajustes)
         string aviso;
         var podeLimpar = !manifesto.suspeita;
         var sairam = new List<Copia>();
-        try { aviso = ProtegerUltimaBoa(deposito, copias, manifesto, levelBom, novosDanos); }
+        try { aviso = ProtegerUltimaBoa(deposito, copias, manifesto, final, levelBom, novosDanos); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            (aviso, podeLimpar) = ("O mundo mudou de versão ou parece danificado, e não consegui fixar a última cópia boa. Não apaguei nenhuma. Fixe a que quiser manter.", false);
+            (aviso, podeLimpar) = ("O mundo mudou de versão, encolheu ou parece danificado, e não consegui fixar a última cópia boa. Não apaguei nenhuma. Fixe a que quiser manter.", false);
         }
         if (podeLimpar)
         {
@@ -120,30 +121,33 @@ public sealed class Protecao(Ajustes ajustes)
             foreach (var velha in Limpeza.Escolher(deposito.Copias(), Path.GetFileName(final), ajustes.DiasGuardados))
                 if (Arquivos.Apagar(velha.Arquivo) && velha.Data.Date != agora.Date) sairam.Add(velha);   // a do mesmo dia foi só substituída
         }
-        return new(mundo, Situacao.Copiou, $"Cópia conferida, {Arquivos.Tamanho(new FileInfo(final).Length)}.") { Arquivo = final, Aviso = aviso, Sairam = sairam };
+        var historia = ficha.Momento?.Desde(copias.FirstOrDefault(c => c.Momento is not null)?.Momento)?.Frase ?? "";
+        return new(mundo, Situacao.Copiou, $"Cópia conferida, {Arquivos.Tamanho(new FileInfo(final).Length)}.{(historia == "" ? "" : $" Desde a anterior: {historia}.")}") { Arquivo = final, Aviso = aviso, Sairam = sairam };
     }
 
-    // Quando o mundo muda de versão ou aparece dano, a última cópia boa é fixada: a limpeza nunca a alcança
-    static string ProtegerUltimaBoa(Deposito deposito, List<Copia> copias, Manifesto nova, bool levelBom, int novosDanos)
+    // Quando o mundo muda de versão, encolhe ou aparece dano, a última cópia boa é fixada: a limpeza nunca a alcança
+    static string ProtegerUltimaBoa(Deposito deposito, List<Copia> copias, Manifesto nova, string arquivo, bool levelBom, int novosDanos)
     {
         var boa = copias.FirstOrDefault(c => c.Boa);
         var anterior = boa?.Manifesto.versao_dos_dados ?? 0;
         string nota, aviso;
+        var soVersao = false;
         if (!levelBom)
             (nota, aviso) = ("Última cópia boa antes de o mundo aparecer danificado",
                 "O arquivo principal do mundo (level.dat) está danificado.");
         else if (novosDanos > 0)
             (nota, aviso) = ("Última cópia boa antes de o terreno aparecer danificado",
                 $"{novosDanos} {(novosDanos == 1 ? "pedaço" : "pedaços")} do terreno (chunks) não {(novosDanos == 1 ? "pode ser lido" : "podem ser lidos")} pelo jogo.");
+        else if (Sumico.Procurar([.. copias.Where(c => c.Boa)], arquivo, deposito.Voltou()) is { } sumico) (boa, nota, aviso) = sumico;
         else if (anterior != 0 && nova.versao_dos_dados > anterior)
-            (nota, aviso) = ($"Última cópia antes de atualizar para {nova.versao}",
-                $"O mundo foi atualizado de {boa!.Manifesto.versao} para {nova.versao}. A última cópia da versão anterior foi fixada.");
+            (nota, aviso, soVersao) = ($"Última cópia antes de atualizar para {nova.versao}",
+                $"O mundo foi atualizado de {boa!.Manifesto.versao} para {nova.versao}. A última cópia da versão anterior foi fixada.", true);
         else return "";
         if (boa is null) return aviso;
         if (!boa.Fixada) deposito.Fixar(boa, true);
         if (boa.Nota == "") deposito.Anotar(boa.Nome, nota);
-        return nova.versao_dos_dados > anterior && levelBom && novosDanos == 0 ? aviso
-            : $"{aviso} Fixei a última cópia boa, de {boa.Data:dd/MM 'às' HH:mm}, para você poder voltar a ela.";
+        return soVersao ? aviso
+            : $"{aviso} Fixei a cópia de {boa.Data:dd/MM 'às' HH:mm}, para você poder voltar a ela.";
     }
 
     static string ResumoDe(Copia copia)

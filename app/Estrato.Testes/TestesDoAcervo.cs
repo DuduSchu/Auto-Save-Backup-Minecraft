@@ -29,6 +29,35 @@ public sealed class TestesDoAcervo : IDisposable
     }
 
     [Fact]
+    public void Mundo_que_perdeu_o_level_pede_atencao_e_pode_voltar()
+    {
+        var mundo = f.Mundo();
+        f.Mundo("Outro");
+        var fora = f.Mundo("Fora");
+        f.Copiar();
+        f.Ajustes.TirarDaProtecao(fora);
+        foreach (var m in new[] { mundo, fora }) File.Delete(Path.Combine(m, "level.dat"));
+        var item = Acervo.Listar(f.Ajustes).Single(i => i.Nome == "Consolidado");
+        Assert.Equal((Protecoes.Quebrado, false), (item.Protecao, item.NoJogo));
+        Assert.Equal([mundo], Acervo.Quebrados(f.Ajustes));   // o que a pessoa tirou da proteção não incomoda
+
+        new Restauracao(() => false).Restaurar(item.Copias[0].Arquivo, f.Ajustes);
+        Assert.Empty(Acervo.Quebrados(f.Ajustes));
+        Assert.Equal(Protecoes.Protegido, Acervo.Listar(f.Ajustes).Single(i => i.Nome == "Consolidado").Protecao);
+    }
+
+    [Fact]
+    public void Disco_desligado_nao_e_mundo_sem_copia()
+    {
+        if (!OperatingSystem.IsWindows()) return;   // só o Windows tem letras de disco
+        var livre = Enumerable.Range('D', 23).Select(l => $@"{(char)l}:\").First(d => !Directory.Exists(d));
+        f.Mundo();
+        f.Ajustes.Destino = livre + "Backups Minecraft";
+        Assert.False(Discos.Ligado(f.Ajustes.Destino));
+        Assert.Equal(Protecoes.SemDisco, Assert.Single(Acervo.Listar(f.Ajustes)).Protecao);
+    }
+
+    [Fact]
     public void Lista_funciona_sem_a_pasta_das_copias()
     {
         f.Mundo();

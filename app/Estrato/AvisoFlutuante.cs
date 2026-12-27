@@ -11,10 +11,14 @@ namespace Estrato;
 /// <summary>Aviso no canto da tela, no espírito das conquistas do jogo. Não rouba o foco do que a pessoa está fazendo.</summary>
 public sealed class AvisoFlutuante : Window
 {
-    static AvisoFlutuante? s_atual;
+    static readonly List<AvisoFlutuante> s_abertos = [];   // o mais antigo fica embaixo, no canto
+    const int MaximoDeImportantes = 4;   // mais que isso não cabe em uma tela pequena; os outros continuam no Diário
+    readonly bool _importante;
+    readonly string _texto;
 
     public AvisoFlutuante(string titulo, string texto, bool importante, Action aoClicar)
     {
+        (_importante, _texto) = (importante, texto);
         (Width, SizeToContent, WindowDecorations, Topmost, ShowActivated, ShowInTaskbar, CanResize) =
             (380, SizeToContent.Height, WindowDecorations.None, true, false, false, false);
         Title = titulo;
@@ -33,22 +37,34 @@ public sealed class AvisoFlutuante : Window
             Child = new Grid { ColumnDefinitions = new("Auto,*,Auto"), Children = { figura, textos, fechar } },
         };
         ((Border)Content).PointerPressed += (_, _) => { Close(); aoClicar(); };
-        Opened += (_, _) => Posicionar();
-        SizeChanged += (_, _) => Posicionar();
+        Opened += (_, _) => Empilhar();
+        SizeChanged += (_, _) => Empilhar();
+        Closed += (_, _) => { s_abertos.Remove(this); Empilhar(); };
         if (!importante) DispatcherTimer.RunOnce(Close, TimeSpan.FromSeconds(7));
     }
 
-    void Posicionar()
+    static void Empilhar()
     {
-        if ((Screens.ScreenFromWindow(this) ?? Screens.Primary) is not { } tela) return;
-        var escala = tela.Scaling;
-        Position = new PixelPoint((int)(tela.WorkingArea.Right - (Bounds.Width + 16) * escala), (int)(tela.WorkingArea.Bottom - (Bounds.Height + 16) * escala));
+        double altura = 0;
+        foreach (var a in s_abertos)
+        {
+            if ((a.Screens.ScreenFromWindow(a) ?? a.Screens.Primary) is not { } tela) continue;
+            altura += a.Bounds.Height + 16;
+            a.Position = new PixelPoint((int)(tela.WorkingArea.Right - (a.Bounds.Width + 16) * tela.Scaling), (int)(tela.WorkingArea.Bottom - altura * tela.Scaling));
+        }
     }
 
-    public static void Mostrar(string titulo, string texto, bool importante, Action aoClicar)
+    /// <summary>O problema passou: o aviso com este título não pode continuar na tela.</summary>
+    public static void Fechar(string titulo) { foreach (var a in s_abertos.Where(a => a.Title == titulo).ToList()) a.Close(); }
+
+    /// <summary>Um aviso comum dá lugar ao próximo. Um importante fica até a pessoa fechar, e os outros aparecem acima dele.</summary>
+    public static AvisoFlutuante Mostrar(string titulo, string texto, bool importante, Action aoClicar)
     {
-        s_atual?.Close();
-        s_atual = new AvisoFlutuante(titulo, texto, importante, aoClicar);
-        s_atual.Show();
+        foreach (var a in s_abertos.Where(a => !a._importante || a.Title == titulo && a._texto == texto).ToList()) a.Close();
+        if (importante) foreach (var a in s_abertos.Where(a => a._importante).SkipLast(MaximoDeImportantes - 1).ToList()) a.Close();
+        var novo = new AvisoFlutuante(titulo, texto, importante, aoClicar);
+        s_abertos.Add(novo);
+        novo.Show();
+        return novo;
     }
 }

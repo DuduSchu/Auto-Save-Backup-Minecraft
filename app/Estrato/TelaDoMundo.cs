@@ -53,22 +53,48 @@ public sealed class TelaDoMundo : UserControl
         if (f.HorasJogadas is { } h) fatos.Add(h >= 1 ? $"{h:N0} h jogadas" : "menos de 1 h jogada");
         if (f.UltimaVez is { } u) fatos.Add($"jogado por último {NaFrase(u)}");
         if (_item.Titulo != _item.Nome) fatos.Add($"pasta {_item.Nome}");
-        var texto = Existe ? string.Join(", ", fatos) : "Este mundo não está mais na pasta do jogo. Escolha uma cópia para trazê-lo de volta.";
+        var problema = _item.Protecao switch
+        {
+            Protecoes.Apagado => "Este mundo não está mais na pasta do jogo. Escolha uma cópia para trazê-lo de volta.",
+            Protecoes.Quebrado => "O arquivo principal deste mundo (level.dat) sumiu, e o Minecraft não o mostra mais. Escolha uma cópia para voltar.",
+            _ => "",
+        };
 
         var figura = Figura(_item, 64);
         figura.VerticalAlignment = VerticalAlignment.Top;
         var copiar = Botao("Copiar agora", CopiarAgora, "copiar").Em(2);
         copiar.VerticalAlignment = VerticalAlignment.Top;
         copiar.IsVisible = _item.NoJogo;
-        return new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 18, Children = { figura, Coluna(2, Titulo(_item.Titulo, 34), T(texto, 15, Existe ? Apagado : Perigo)).Em(1), copiar } };
+        var desistir = Botao("Parar de proteger", PararDeProteger).Em(2);   // sem isto, o aviso voltaria sempre, porque o mundo não aparece em Ajustes
+        desistir.VerticalAlignment = VerticalAlignment.Top;
+        desistir.IsVisible = _item.Protecao == Protecoes.Quebrado;
+        return new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 18, Children = { figura, Coluna(2, Titulo(_item.Titulo, 34), problema == "" ? T(string.Join(", ", fatos), 15, Apagado) : T(problema, 15, Perigo)).Em(1), copiar, desistir } };
     }
 
     Control SemCopias()
     {
-        var c = Coluna(10, Titulo("Nenhuma camada ainda", 24),
-            T("A primeira cópia deste mundo é feita quando você fechar o jogo e o launcher. Se preferir, faça agora. Ela será um arquivo .zip dentro de uma pasta com o nome do mundo.", 16, Apagado));
+        var c = _item.Protecao == Protecoes.SemDisco
+            ? Coluna(10, Titulo("O disco das cópias está desligado", 24),
+                T($"As cópias ficam em {_central.Ajustes.Destino}. Conecte o disco, ou abra o aplicativo da nuvem se for ela, para vê-las aqui.", 16, Apagado))
+            : _item.Protecao == Protecoes.Fora
+            ? Coluna(10, Titulo("Nenhuma camada ainda", 24),
+                T("Este mundo está fora da cópia automática. Para guardar uma cópia dele, clique em Copiar agora. Para copiar sempre, ligue-o em Ajustes.", 16, Apagado))
+            : Coluna(10, Titulo("Nenhuma camada ainda", 24),
+                T("A primeira cópia deste mundo é feita quando você fechar o jogo e o launcher. Se preferir, faça agora. Ela será um arquivo .zip dentro de uma pasta com o nome do mundo.", 16, Apagado));
         (c.MaxWidth, c.HorizontalAlignment) = (520, HorizontalAlignment.Left);
         return c;
+    }
+
+    async Task PararDeProteger()
+    {
+        if (!await _janela.Perguntar("Parar de proteger este mundo?", "O Estrato deixa de avisar sobre ele. As cópias continuam guardadas, e você ainda pode voltar para uma delas. Se voltar, ligue o mundo de novo em Ajustes.", "Parar de proteger", "")) return;
+        await _janela.Tentar("Não consegui mudar", () =>
+        {
+            var novos = _central.Ajustes.Clonar();
+            novos.TirarDaProtecao(_item.Pasta);
+            _central.Salvar(novos);
+            return Task.CompletedTask;
+        });
     }
 
     async Task CopiarAgora() => await _janela.Tentar("A cópia não foi feita", async () =>
@@ -84,14 +110,14 @@ public sealed class TelaDoMundo : UserControl
     Control Camadas()
     {
         var lista = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
-        lista.Children.Add(Faixa(new Camada(null), 46, Existe ? "Agora" : "Vazio", Existe ? "O mundo como está no jogo" : "O mundo saiu do jogo"));
+        lista.Children.Add(Faixa(new Camada(null), 46, Existe ? "Agora" : "Vazio", DesdeAUltima()));
         for (var i = 0; i < _item.Copias.Count; i++)
         {
             var c = _item.Copias[i];
             // A espessura conta o tempo até a cópia anterior: dias sem cópia deixam uma camada mais grossa
             var dias = i + 1 < _item.Copias.Count ? (c.Data - _item.Copias[i + 1].Data).TotalDays : 1;
             var altura = 58 + Math.Clamp(dias, 0, 14) * 4;
-            var (extra, cor) = Etiqueta(c);
+            var (extra, cor) = Etiqueta(i);
             var b = new RadioButton
             {
                 GroupName = "camadas", IsChecked = c.Nome == Escolhida,
@@ -102,7 +128,7 @@ public sealed class TelaDoMundo : UserControl
             b.Click += (_, _) => { Escolhida = c.Nome; MostrarDetalhe(); _ = LerMapa(); };
             lista.Children.Add(b);
         }
-        lista.Children.Add(T("O cobre envelhece com a data da cópia. Quanto mais grossa a camada, mais tempo ela cobre.", 13, Apagado).Margem(0, 14, 0, 0));
+        lista.Children.Add(T("O cobre envelhece com a data da cópia. Quanto mais grossa a camada, mais tempo ela cobre. Ao lado, o que você jogou desde a anterior.", 13, Apagado).Margem(0, 14, 0, 0));
         return lista;
     }
 
@@ -110,17 +136,33 @@ public sealed class TelaDoMundo : UserControl
     {
         (camada.Height, camada.Width) = (altura, 120);
         var textos = Coluna(1, new TextBlock { Text = titulo, FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Texto },
-            new TextBlock { Text = texto, FontSize = 13, Foreground = cor ?? Apagado, TextTrimming = TextTrimming.CharacterEllipsis }).Em(1);
+            new TextBlock { Text = texto, FontSize = 13, Foreground = cor ?? Apagado, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis }).Em(1);
         textos.VerticalAlignment = VerticalAlignment.Center;
         return new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14, Children = { camada, textos } };
     }
 
-    static (string, IBrush?) Etiqueta(Copia c)
+    (string, IBrush?) Etiqueta(int i)
     {
-        var tamanho = Arquivos.Tamanho(c.Tamanho);
+        var c = _item.Copias[i];
         if (c.Problema != "") return ("Não pôde ser lida", Perigo);
-        if (c.Manifesto.suspeita) return ($"{tamanho}, suspeita", Ouro);
-        return c.Fixada ? ($"{tamanho}, fixada", Ouro) : (tamanho, null);
+        // Sem as estatísticas do jogo não há o que contar, e o tamanho fica no lugar
+        var historia = Vivido(i) is { } v ? (v.Curta == "" ? "menos de 1 min" : v.Curta)
+            : c.Momento is { } m && Anterior(i) is null ? (m.Horas < 1 ? "menos de 1 h de jogo até aqui" : $"{m.Horas:N0} h de jogo até aqui")
+            : Arquivos.Tamanho(c.Tamanho);
+        return c.Manifesto.suspeita ? ($"Suspeita, {historia}", Ouro) : c.Fixada ? ($"Fixada, {historia}", Ouro) : (historia, null);
+    }
+
+    Momento? Anterior(int i) => _item.Copias.Skip(i + 1).FirstOrDefault(c => c.Momento is not null)?.Momento;
+    /// <summary>O que a pessoa jogou entre a cópia anterior e esta.</summary>
+    Passagem? Vivido(int i) => _item.Copias[i].Momento?.Desde(Anterior(i));
+
+    // A faixa do topo: quanto se perderia se o mundo sumisse agora
+    string DesdeAUltima()
+    {
+        if (!Existe) return "O mundo saiu do jogo";
+        if (_item.Protecao == Protecoes.Quebrado) return "Sem o arquivo principal";
+        if (_item.Protecao == Protecoes.Fora || _item.Ficha.Momento?.Desde(_item.Copias[0].Momento) is not { } v) return "O mundo como está no jogo";
+        return v.Jogo.TotalMinutes < 1 ? "Nada jogado desde a cópia" : $"{v.Tempo} de jogo sem cópia";
     }
 
     // ---------- A camada escolhida ----------
@@ -142,6 +184,8 @@ public sealed class TelaDoMundo : UserControl
             : !c.Manifesto.suspeita ? ""
             : c.Manifesto.motivo == "inicializacao" ? "Suspeita: a sessão anterior não terminou direito, talvez por queda de luz. Prefira uma cópia mais antiga, se puder."
             : "Suspeita: o mundo já parecia danificado quando esta cópia foi feita. Prefira uma mais antiga.";
+
+        var feitos = Vivido(_item.Copias.IndexOf(c))?.Feitos ?? "";
 
         var voltar = Botao(Existe ? "Voltar para esta cópia" : "Trazer o mundo de volta", () => Voltar(c), "voltar");
         var novo = Botao("Abrir como outro mundo", () => ComoNovo(c));
@@ -173,6 +217,7 @@ public sealed class TelaDoMundo : UserControl
 
         _detalhe.Content = Coluna(14,
             Coluna(4, T(Quando(c.Data), 24, forte: true), T(fatos, 15, Apagado),
+                feitos == "" ? null : T($"Neste período, você {feitos}.", 15, Texto),
                 T($"Arquivo .zip: {c.Arquivo}", 13, Apagado), alerta == "" ? null : T(alerta, 15, c.Problema != "" ? Perigo : Ouro)),
             Quebra(voltar, novo, fixar, conferir, Botao("Mostrar na pasta", () => Aplicativo.MostrarNaPasta(c.Arquivo)), Botao("Excluir", () => Excluir(c))),
             nota,
@@ -201,15 +246,20 @@ public sealed class TelaDoMundo : UserControl
 
     async Task Voltar(Copia c)
     {
+        var perda = _item.Ficha.Momento?.Desde(c.Momento)?.Perda ?? "";
         var texto = Existe
-            ? $"O mundo volta a ser como era {NaFrase(c.Data)}. O que você tem hoje não é apagado: fica guardado e dá para desfazer."
+            ? $"O mundo volta a ser como era {NaFrase(c.Data)}. {(perda == "" ? "" : $"Você deixa para trás {perda}. ")}O que você tem hoje não é apagado: fica guardado e dá para desfazer."
             : $"O mundo volta para o jogo como era {NaFrase(c.Data)}.";
         if (c.Manifesto.suspeita) texto += "\n\nEsta cópia está marcada como suspeita. Se houver outra, prefira a outra.";
         if (!await _janela.Perguntar(Existe ? "Voltar para esta cópia?" : "Trazer o mundo de volta?", texto, Existe ? "Voltar" : "Trazer de volta", "voltar")) return;
         await _janela.Tentar("O mundo não foi trocado", async () =>
         {
             var guardado = await _central.Restaurar(c, _item.Nome);
-            await _janela.Avisar("Pronto, pode jogar", guardado is null ? "O mundo está de volta na pasta do jogo." : "O mundo foi trocado pela cópia. O que estava lá ficou guardado, e o botão Desfazer o traz de volta.");
+            var pronto = guardado is null ? "O mundo está de volta na pasta do jogo." : "O mundo foi trocado pela cópia. O que estava lá ficou guardado, e o botão Desfazer o traz de volta.";
+            var versao = c.Manifesto.versao;
+            if (Existe && versao != "" && c.Manifesto.versao_dos_dados < _item.Ficha.VersaoDosDados)
+                pronto += $"\n\nEsta cópia é da versão {versao}, mais antiga que a do mundo trocado. No launcher, escolha a {versao} antes de abrir. Em uma versão mais nova, o jogo atualiza o mundo outra vez.";
+            await _janela.Avisar("Pronto, pode jogar", pronto);
         });
     }
 
