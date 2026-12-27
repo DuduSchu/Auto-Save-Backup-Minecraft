@@ -71,7 +71,7 @@ Cada mundo tem uma pasta com o nome dele, e cada cópia é um arquivo `.zip` ali
 
 ## Cuidados
 
-- **A limpeza automática não usa a Lixeira.** Para garantir uma cópia, clique em **Fixar**. Na nuvem, a fixação não vale: lá, a cópia segue os limites.
+- **A limpeza automática não usa a Lixeira.** Para garantir uma cópia, clique em **Fixar**. A cópia fixada também fica na nuvem, se já tiver sido enviada para lá, e ocupa espaço até você soltá-la.
 - **Guarde as cópias em outro disco.** O Estrato já sugere um, se houver, e avisa quando as duas coisas estão no mesmo.
 - **Depois de voltar no tempo**, o mundo trocado fica em `restauracao_de_saves`, ao lado da pasta `saves`, e ocupa espaço até você apagar.
 - **Versão nova:** os testes usam mundos fictícios. Mantenha uma cópia manual até confirmar com o seu jogo.

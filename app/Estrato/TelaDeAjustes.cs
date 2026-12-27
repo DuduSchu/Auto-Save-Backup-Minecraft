@@ -106,7 +106,7 @@ public sealed class TelaDeAjustes : UserControl
         Chave("Apagar também pelo tempo", a.DiasDeIdade > 0, v => MudarLimite(x => x.DiasDeIdade = v ? 30 : 0, refazer: true)),
         a.DiasDeIdade == 0 ? null : Dias("Apagar as cópias com mais de", "dias", a.DiasDeIdade, 3650, (x, v) => x.DiasDeIdade = v),
         a.DiasDeIdade == 0 ? null : T("Vale para todos os mundos, também na nuvem. A última cópia boa de cada um fica sempre.", 14, Apagado),
-        T("As cópias fixadas nunca saem sozinhas da pasta das cópias.", 14, Apagado));
+        T("As cópias fixadas nunca saem sozinhas, nem da nuvem.", 14, Apagado));
 
     async Task TrocarDestino()
     {

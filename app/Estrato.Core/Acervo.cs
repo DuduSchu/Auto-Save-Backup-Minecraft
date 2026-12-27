@@ -57,7 +57,11 @@ public static class Acervo
         using var trava = Trava.Pegar(ajustes.Destino);
         var deposito = Deposito.Procurar(ajustes.Destino, mundo) ?? throw new Falha("Não achei a pasta das cópias deste mundo.");
         if (nota is not null) deposito.Anotar(copia.Nome, nota);
-        if (fixar is { } f) deposito.Fixar(copia, f);
+        if (fixar is { } f)
+        {
+            deposito.Fixar(copia, f);
+            Espelho.Acompanhar(ajustes, deposito.Origem, copia.Nome, f);
+        }
         ListaDeCopias.Atualizar(ajustes);
     }
 

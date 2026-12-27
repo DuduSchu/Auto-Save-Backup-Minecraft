@@ -18,7 +18,16 @@ public sealed record Copia
     public string Estragada { get; init; } = "";     // preenchido se essa releitura achou um estrago
     public Momento? Momento { get; init; }           // até onde a pessoa tinha chegado; nada se o mundo não tem estatísticas
     public string Nome => Path.GetFileName(Arquivo);
-    public bool Boa => Problema == "" && Estragada == "" && !Manifesto.suspeita;
+    public bool Boa => Legivel && !Manifesto.suspeita;
+    /// <summary>Abre e não está estragada. Pode ser suspeita.</summary>
+    public bool Legivel => Problema == "" && Estragada == "";
+
+    /// <summary>
+    /// A cópia que vale como a última: a legível mais nova. Uma com data no futuro, feita com o relógio errado,
+    /// só vale se não houver outra.
+    /// </summary>
+    public static Copia? Atual(IReadOnlyList<Copia> copias, DateTime agora) =>
+        copias.FirstOrDefault(c => c.Legivel && c.Data <= agora) ?? copias.FirstOrDefault(c => c.Legivel);
 }
 
 /// <summary>A pasta onde ficam as cópias de um mundo.</summary>
@@ -131,8 +140,10 @@ public sealed class Deposito
     }
 
     /// <summary>Cópias prontas, da mais nova para a mais antiga. Uma cópia ruim não esconde as boas.</summary>
-    public List<Copia> Copias()
+    /// <param name="conhecidas">Cópias iguais que estão em outra pasta: os dados delas valem aqui, sem abrir o arquivo.</param>
+    public List<Copia> Copias(IEnumerable<Copia>? conhecidas = null)
     {
+        var iguais = (conhecidas ?? []).Where(c => c.Problema == "").DistinctBy(c => c.Nome).ToDictionary(c => c.Nome);
         var notas = LerNotas();
         var conferencias = LerConferencias();
         var copias = new List<Copia>();
@@ -152,7 +163,7 @@ public sealed class Deposito
                 {
                     var info = new FileInfo(arquivo);
                     copia = copia with { Tamanho = info.Length };
-                    var (manifesto, momento) = DadosDe(info);
+                    var (manifesto, momento) = iguais.GetValueOrDefault(copia.Nome) is { } igual && igual.Tamanho == info.Length ? (igual.Manifesto, igual.Momento) : DadosDe(info);
                     copia = copia with { Manifesto = manifesto, Momento = momento };
                 }
                 catch (FileNotFoundException) { continue; }   // outra tarefa acabou de tirar ou fixar esta cópia
