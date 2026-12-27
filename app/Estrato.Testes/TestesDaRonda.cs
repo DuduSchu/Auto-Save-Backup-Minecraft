@@ -115,6 +115,51 @@ public sealed class TestesDaRonda : IDisposable
     }
 
     [Fact]
+    public void Indice_estragado_e_dano_e_nao_um_erro_do_programa()
+    {
+        f.Mundo(regioes: 0);
+        var arquivo = f.Copiar().Single().Arquivo!;
+        var bom = File.ReadAllBytes(arquivo);
+        var r = new Random(1);
+        for (var i = 0; i < 600; i++)
+        {
+            var ruim = (byte[])bom.Clone();
+            for (var k = r.Next(1, 6); k > 0; k--) ruim[^(1 + r.Next(Math.Min(ruim.Length, 900)))] = (byte)(r.Next(2) * 255);   // o índice do zip fica no fim
+            File.WriteAllBytes(arquivo, ruim);
+            Assert.NotEqual(Saude.SemResposta, Ronda.Examinar(arquivo, trabalhadores: 1).Saude);
+        }
+        using var leitura = new LeituraDoDisco(arquivo);
+        Assert.ThrowsAny<IOException>(() => leitura.Seek(-1, SeekOrigin.Begin));
+    }
+
+    [Fact]
+    public void Estrago_e_contado_mesmo_se_o_disco_nao_aceita_a_anotacao()
+    {
+        var ruim = Copias(4, 2)[0];
+        Directory.CreateDirectory(Path.Combine(f.Destino, "Consolidado", "conferencias.json.novo"));   // a gravação falha
+        examinar = (a, _) => a.Contains(ruim) ? new(Saude.Estragada, "ruim") : new(Saude.Integra);
+        var ronda = Nova();
+        var achado = ronda.Passo();
+        Assert.True(achado!.Novidade);
+        for (var i = 0; i < 4; i++) { relogio.Andar(TimeSpan.FromHours(25)); Assert.Null(ronda.Passo()); }   // uma vez só
+    }
+
+    [Fact]
+    public void Erro_inesperado_nao_repete_a_mesma_copia_sem_parar()
+    {
+        Copias(4, 2);
+        examinar = (_, _) => throw new InvalidOperationException();
+        var ronda = Nova();
+        Assert.Throws<InvalidOperationException>(() => ronda.Passo());
+        Assert.Null(ronda.Passo());
+        Assert.Single(lidas);
+        examinar = null;
+        relogio.Andar(Ronda.Pausa);
+        Assert.NotNull(ronda.Passo());
+        Assert.NotEqual(lidas[0], lidas[1]);
+    }
+
+    [Fact]
     public void Quanto_custa_conferir_no_disco()
     {
         f.Mundo(regioes: 60);
@@ -207,7 +252,8 @@ public sealed class TestesDaRonda : IDisposable
         var nomes = Copias(4, 3);
         var r = Nova();
         examinar = (a, _) => new(a.Contains(nomes[0]) ? Saude.SemResposta : Saude.Integra);
-        Assert.Null(r.Passo());
+        var a = r.Passo()!;
+        Assert.Equal((Saude.SemResposta, false), (a.Exame.Saude, a.Novidade));
         Assert.Null(r.Passo());                // descansa um pouco antes de tentar de novo
         relogio.Andar(Ronda.Pausa);
         Assert.NotNull(r.Passo());

@@ -14,6 +14,8 @@ public sealed partial class TelaDoMundo
     readonly TextBlock _doLugar = T(Dica, 14, Apagado);
     readonly TextBox _coordenadas = new TextBox { PlaceholderText = "X e Z, como 160 -48", Width = 190, MaxLength = 60 }.Descrito("Coordenadas X e Z do lugar");
     readonly List<(Copia Copia, RadioButton Botao, Camada Camada, TextBlock Titulo, TextBlock Texto)> _faixas = [];
+    const string OQueJogou = "O cobre envelhece com a data da cópia. Quanto mais grossa a camada, mais tempo ela cobre. Ao lado, o que você jogou desde a anterior.";
+    readonly TextBlock _aoLado = T(OQueJogou, 13, Apagado);
     Button? _tirar;
     CancellationTokenSource _comparando = new();
 
@@ -74,21 +76,24 @@ public sealed partial class TelaDoMundo
     string Resumir(ComparacaoDoLugar r, int naoLidas)
     {
         var outras = _item.Copias.Where(c => r.Copias.GetValueOrDefault(c.Arquivo) == VersaoDoLugar.Diferente).ToList();
+        var inteira = outras.FirstOrDefault(c => c.Estragada == "");   // não indica como caminho uma cópia que pode não abrir
         var texto = outras.Count switch
         {
             0 => "Nenhuma cópia tem outra versão deste lugar.",
-            1 => $"1 cópia tem outra versão deste lugar: a de {DiaEHora(outras[0].Data)}.",
-            _ => $"{outras.Count} cópias têm outra versão deste lugar. A mais nova delas é a de {DiaEHora(outras[0].Data)}.",
+            1 => $"1 cópia tem outra versão deste lugar: a de {DiaEHora(outras[0].Data)}{(inteira is null ? ", mas ela está estragada" : "")}.",
+            _ => $"{outras.Count} cópias têm outra versão deste lugar"
+                + (inteira is null ? ", mas todas estão estragadas." : $". A mais nova {(inteira == outras[0] ? "delas" : "que não está estragada")} é a de {DiaEHora(inteira.Data)}."),
         };
         if (outras.Count > 0 && !r.Existe) texto += " Hoje ele não existe mais no mundo.";
         if (naoLidas > 0) texto += naoLidas == 1 ? " 1 cópia não pôde ser comparada." : $" {naoLidas} cópias não puderam ser comparadas.";
         // O jogo regrava chunks sem que a pessoa tenha mudado nada neles
-        return outras.Count == 0 ? texto : texto + " Pode haver cópia a mais, porque o jogo também regrava lugares por onde você só passou.";
+        return outras.Count == 0 ? texto : texto + " O jogo também regrava lugares por onde você só passou.";
     }
 
     // Só a cor não basta: o texto da camada também diz o que ela tem. Nada = volta ao normal.
     void MostrarNasCamadas(ComparacaoDoLugar? r)
     {
+        _aoLado.Text = r is null ? OQueJogou : "O cobre envelhece com a data da cópia. As camadas apagadas não têm outra versão do lugar marcado.";
         for (var i = 0; i < _faixas.Count; i++)
         {
             var (c, botao, camada, titulo, texto) = _faixas[i];
@@ -98,16 +103,16 @@ public sealed partial class TelaDoMundo
             {
                 var versao = r.Copias.GetValueOrDefault(c.Arquivo, VersaoDoLugar.NaoLida);
                 var referencia = c.Arquivo == r.Referencia?.Arquivo;
-                var aqui = referencia ? (r.Existe ? "a mais nova, usada para comparar" : "não tem este lugar") : versao switch
+                var aqui = referencia ? (r.Existe ? (i == 0 ? "a mais nova, usada para comparar" : "usada para comparar") : "não tem este lugar") : versao switch
                 {
-                    VersaoDoLugar.Igual => r.Referencia is null ? "igual a hoje aqui" : "igual à mais nova aqui",
+                    VersaoDoLugar.Igual => r.Referencia is null ? "igual a hoje aqui" : (r.Referencia == _faixas[0].Copia ? "igual à mais nova aqui" : "igual à usada para comparar"),
                     VersaoDoLugar.Diferente => "outra versão deste lugar",
                     VersaoDoLugar.NaoExistia => "este lugar ainda não existia",
                     _ => "não deu para comparar",
                 };
                 apagar = !referencia && versao is VersaoDoLugar.Igual or VersaoDoLugar.NaoExistia;
-                legenda = c.Manifesto.suspeita ? $"Suspeita, {aqui}" : c.Fixada ? $"Fixada, {aqui}" : char.ToUpper(aqui[0], Aplicativo.Brasil) + aqui[1..];
-                cor = apagar ? null : cor ?? (versao == VersaoDoLugar.Diferente ? Cobre : null);
+                legenda = c.Estragada != "" ? $"Estragada, {aqui}" : c.Manifesto.suspeita ? $"Suspeita, {aqui}" : c.Fixada ? $"Fixada, {aqui}" : char.ToUpper(aqui[0], Aplicativo.Brasil) + aqui[1..];
+                cor = apagar && c.Estragada == "" ? null : cor ?? (versao == VersaoDoLugar.Diferente ? Cobre : null);
             }
             (texto.Text, texto.Foreground) = (legenda, cor ?? Apagado);
             (camada.Opacity, titulo.Foreground) = apagar ? (.28, Apagado) : (1, Texto);

@@ -57,7 +57,8 @@ public sealed class SinalDaBandeja(Central central, Action<bool, string> mostrar
     public static string Texto(Panorama p)
     {
         if (p.TudoGuardado)
-            return p.Jogando ? "Estrato: jogo aberto. A cópia vem quando você fechar."
+            return p.Guardando ? "Estrato: guardando o que você jogou."
+                : p.Jogando ? "Estrato: jogo aberto. A cópia vem quando você fechar."
                 : p.Ultima is { } d ? $"Estrato: tudo guardado. Última cópia: {Tema.DiaEHora(d)}." : "Estrato: nenhum mundo para guardar ainda.";
         var resto = p.Faltas.Count - 1;
         var fim = resto == 0 ? "" : resto == 1 ? " E mais 1 aviso." : $" E mais {resto} avisos.";

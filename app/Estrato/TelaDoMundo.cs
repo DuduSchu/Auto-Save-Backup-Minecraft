@@ -132,7 +132,7 @@ public sealed partial class TelaDoMundo : UserControl
             _faixas.Add((c, b, camada, tituloDaFaixa, textoDaFaixa));
             lista.Children.Add(b);
         }
-        lista.Children.Add(T("O cobre envelhece com a data da cópia. Quanto mais grossa a camada, mais tempo ela cobre. Ao lado, o que você jogou desde a anterior.", 13, Apagado).Margem(0, 14, 0, 0));
+        lista.Children.Add(_aoLado.Margem(0, 14, 0, 0));
         return lista;
     }
 
@@ -260,7 +260,7 @@ public sealed partial class TelaDoMundo : UserControl
         var ocupado = false;
         var ajustes = _central.Ajustes;
         if (!Existe && !await _janela.Tentar("O mundo não foi trazido", async () => ocupado = await Task.Run(() => Reencontro.NomeOcupado(c.Arquivo, ajustes)))) return;
-        if (ocupado) { await ComoNovo(c, $"Já existe outro mundo chamado {_item.Nome} aqui, e ele não será trocado. Dê outro nome a este. "); return; }
+        if (ocupado) { await ComoNovo(c, $"Já existe outro mundo chamado {_item.Nome} aqui. Dê outro nome a este. "); return; }
         var perda = _item.Ficha.Momento?.Desde(c.Momento)?.Perda ?? "";
         var texto = Existe
             ? $"O mundo volta a ser como era {NaFrase(c.Data)}. {(perda == "" ? "" : $"Você deixa para trás {perda}. ")}O que você tem hoje não é apagado: fica guardado e dá para desfazer."
@@ -297,7 +297,7 @@ public sealed partial class TelaDoMundo : UserControl
         var ajustes = _central.Ajustes;
         var usados = await Task.Run(() => Restauracao.NomesUsados(Restauracao.PastaDosMundos(c.Arquivo, ajustes), ajustes));
         var escolhido = await _janela.PedirNome("Que nome dar ao novo mundo?",
-            $"{antes}Ele será criado como era {NaFrase(c.Data)}. O nome vale para a lista de mundos do Minecraft e para a pasta em saves. O mundo atual não muda.",
+            $"{antes}Ele será criado como era {NaFrase(c.Data)}. O nome vale para a lista de mundos do Minecraft e para a pasta em saves. {(antes == "" ? "O mundo atual não muda." : "O que já existe não muda.")}",
             Restauracao.SugerirNome(_item.Nome, c.Data, usados), Restauracao.MaximoDoNome, "Criar mundo", n => Restauracao.ProblemaNoNome(n, usados));
         if (escolhido is null) return;
         var nome = await _central.AbrirComoNovo(c, escolhido);

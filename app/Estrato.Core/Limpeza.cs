@@ -36,7 +36,7 @@ public static class Limpeza
     /// ajustes perdidos) não pode ter cópias apagadas só porque o limite voltou ao padrão.
     /// </summary>
     public static int DiasJaGuardados(string destino) =>
-        Deposito.Listar(destino).Select(d => d.Copias().Where(c => !c.Fixada).Select(c => c.Data.Date).Distinct().Count()).DefaultIfEmpty().Max();
+        Deposito.Listar(destino).Select(d => d.Datas(comFixadas: false).Select(x => x.Date).Distinct().Count()).DefaultIfEmpty().Max();
 
     /// <summary>As cópias com mais de N dias. A última cópia boa fica sempre, por mais antiga que seja.</summary>
     public static List<Copia> Vencidas(IReadOnlyList<Copia> copias, int dias, DateTime agora)

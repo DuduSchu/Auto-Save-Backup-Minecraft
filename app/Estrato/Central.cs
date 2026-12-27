@@ -86,6 +86,7 @@ public sealed class Central
             if (ronda.Passo() is not { } a) return;
             var dia = a.Copia.Data.ToString("dd/MM/yyyy 'às' HH:mm");
             if (a.Exame.Saude == Saude.Integra) Diario.Anotar(Diario.Tipo.Info, $"{a.Mundo}: na ronda, reli a cópia de {dia} e ela está íntegra.");
+            else if (a.Exame.Saude == Saude.SemResposta) { Diario.Anotar(Diario.Tipo.Aviso, $"{a.Mundo}: a ronda não conseguiu ler a cópia de {dia} e tenta de novo depois. {a.Exame.Problema}"); return; }
             else if (a.Novidade) AvisarEstrago(a.Mundo, a.Copia, a.Exame.Problema, a.OutraBoa, a.NoJogo);
             Mudou?.Invoke();
         }

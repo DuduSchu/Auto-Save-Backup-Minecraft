@@ -42,7 +42,10 @@ public sealed class Mapa
     void Guardar((int, int) posicao, ReadOnlySpan<byte> cabecalho)
     {
         var datas = Regiao.LerDatas(cabecalho);
-        if (datas.Any(d => d != 0)) Regioes[posicao] = datas;
+        if (datas.All(d => d == 0)) return;
+        // Um mundo que mudou de pasta na 26.1 pode ter a mesma região nas duas: vale o chunk mais novo
+        if (Regioes.TryGetValue(posicao, out var outra)) for (var i = 0; i < datas.Length; i++) datas[i] = Math.Max(datas[i], outra[i]);
+        Regioes[posicao] = datas;
     }
 
     /// <summary>Quantos chunks existem hoje e não são iguais aos da cópia (novos ou regravados).</summary>

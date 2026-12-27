@@ -144,4 +144,37 @@ public sealed class TestesDoLugar : IDisposable
         Terreno(mundo, -1, 0, (_, _) => 11, "dimensions/minecraft/the_nether/region");
         Assert.Equal(VersaoDoLugar.Diferente, lugar.Comparar(mundo, [c]).Copias[c.Arquivo]);
     }
+
+    [Fact]
+    public void Regiao_nas_duas_pastas_fica_com_o_chunk_mais_novo()
+    {
+        var mundo = f.Mundo(regioes: 0);
+        const string nova = "dimensions/minecraft/overworld/region";
+        Terreno(mundo, 0, 0, (x, _) => x < 16 ? 50u : 0);
+        Terreno(mundo, 0, 0, (x, _) => x < 8 ? 90u : x >= 16 ? 70u : 0, nova);
+        f.Copiar();
+        foreach (var mapa in new[] { Mapa.DoMundo(mundo, Dimensao.Superficie), Mapa.DaCopia(f.Copias()[0].Arquivo, Dimensao.Superficie) })
+            Assert.Equal([90u, 50u, 70u], new[] { 4, 12, 20 }.Select(x => mapa.Regioes[(0, 0)][x]));
+        // O chunk 12 só existe na pasta antiga: não pode sumir
+        var r = new Lugar(Dimensao.Superficie, 11, 0, 13, 2).Comparar(mundo, f.Copias());
+        Assert.True(r.Existe);
+        Assert.Equal(VersaoDoLugar.Igual, Assert.Single(r.Copias).Value);
+    }
+
+    [Fact]
+    public void Sem_o_mundo_a_referencia_e_uma_copia_que_nao_esta_estragada()
+    {
+        var mundo = f.Mundo(regioes: 0);
+        Terreno(mundo, 0, 0, (_, _) => 50);
+        Copiar(DateTime.Today.AddDays(-2));
+        Terreno(mundo, 0, 0, (_, _) => 60);
+        Copiar(DateTime.Today.AddDays(-1));
+        var copias = f.Copias();
+        var lugar = Lugar.DoBloco(Dimensao.Superficie, 100, 100);
+        Assert.Equal(copias[0], lugar.Comparar(null, copias).Referencia);
+        copias[0] = copias[0] with { Estragada = "dano" };
+        Assert.Equal(copias[1], lugar.Comparar(null, copias).Referencia);
+        copias[1] = copias[1] with { Estragada = "dano" };
+        Assert.Equal(copias[0], lugar.Comparar(null, copias).Referencia);
+    }
 }

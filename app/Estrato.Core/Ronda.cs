@@ -35,6 +35,8 @@ public sealed class Ronda
     readonly Func<string, CancellationToken, Exame> _examinar;
     readonly long _abriu;
     readonly HashSet<string> _adiadas = new(StringComparer.OrdinalIgnoreCase);   // não deu para ler desta vez: a vez passa para as outras
+    readonly HashSet<string> _contadas = new(StringComparer.OrdinalIgnoreCase);  // o que já virou aviso ou linha no diário sem poder ser guardado no disco
+    DateTime _diaDasAdiadas;
     long? _descanso;
 
     /// <param name="livre">Nem jogo aberto nem outra tarefa? Perguntado também durante a leitura, que para se a resposta mudar.</param>
@@ -58,6 +60,7 @@ public sealed class Ronda
         var antes = Ler();
         if (antes.Desde is null || antes.Desde > agora) Gravar(antes = antes with { Desde = agora });
         if (antes.Ultima?.Date == agora.Date) return null;
+        if (_diaDasAdiadas != agora.Date) { _adiadas.Clear(); _diaDasAdiadas = agora.Date; }   // a cada dia, todas têm outra chance
         // Quem nunca deixa o PC parado também precisa da ronda. Um relógio que voltou no tempo não a impede.
         var atrasada = (agora - (antes.Ultima ?? antes.Desde!.Value)).Duration() > SemEsperarParar;
         if (!atrasada && _semUso() < PcParado || !_livre() || !Discos.Ligado(ajustes.Destino)) return null;
@@ -74,19 +77,25 @@ public sealed class Ronda
                 try { exame = _examinar(copia.Arquivo, parar.Token); }
                 catch (OperationCanceledException) { return null; }
             if (parar.IsCancellationRequested || !_livre()) return null;
-            if (exame.Saude == Saude.SemResposta || !Anotar(ajustes, deposito, copia, exame, agora))
+            if (exame.Saude != Saude.SemResposta && Anotar(ajustes, deposito, copia, exame, agora)) feita = true;
+            else
             {
-                _adiadas.Add(copia.Arquivo);
-                _descanso = _tempo.GetTimestamp();
-                return null;
+                Adiar(copia);
+                // Um disco morrendo pode nem aceitar a anotação. O estrago tem de ser contado assim mesmo, uma vez só.
+                if (exame.Saude == Saude.Integra || !_contadas.Add(copia.Arquivo + exame.Saude)) return null;
             }
-            feita = true;
-            _adiadas.Clear();
             var outra = deposito.Copias().FirstOrDefault(c => c.Boa && c.Nome != copia.Nome);
             return new(copia.Problema == "" ? copia.Manifesto.mundo : Path.GetFileName(deposito.Pasta), copia, exame, outra, Directory.Exists(deposito.Origem));
         }
+        catch (Exception) when (!feita) { Adiar(copia); throw; }   // sem isto, tentaria a mesma cópia a cada passo
         // Interrompida não conta como feita: tenta de novo assim que o PC ficar livre
         finally { Gravar(feita ? antes with { Ultima = agora, Tentando = "" } : antes); }
+    }
+
+    void Adiar(Copia copia)
+    {
+        _adiadas.Add(copia.Arquivo);
+        _descanso = _tempo.GetTimestamp();
     }
 
     // Um erro aqui, fora da tarefa principal, fecharia o programa: na dúvida, para
@@ -124,7 +133,8 @@ public sealed class Ronda
         {
             string problema;
             try { conferir(arquivo); return new(Saude.Integra); }
-            catch (Exception e) when (Falha.Prevista(e) || e is InvalidDataException)
+            // Um índice estragado pode dar qualquer erro ao ser lido, não só os do dia a dia
+            catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException))
             {
                 if (PorQueNaoLe(arquivo) is { } motivo) return new(Saude.SemResposta, motivo);
                 if (e is Falha { Tipo: TipoDeFalha.EmUso }) return new(Saude.SemResposta, e.Message);

@@ -35,7 +35,7 @@ Vigia            percebe que o jogo e o launcher fecharam
 | **Quebrado** | Mundo que perdeu o `level.dat`: a pasta existe, mas o jogo não o mostra e ninguém o copia. |
 | **Fora** | Mundo que a pessoa tirou da cópia automática. |
 | **Estragada** | Cópia que passou na conferência ao ser feita, mas não passou depois. O resultado fica em `conferencias.json`, no depósito. Não conta como boa. |
-| **Ronda** | A releitura de uma cópia antiga por dia, com o PC parado. |
+| **Ronda** | A releitura de uma cópia antiga por dia, com o PC parado. Depois de 3 dias sem conseguir, roda mesmo com o PC em uso. |
 | **Realocado** | Mundo que volta em outro endereço, porque o Windows foi formatado. O depósito é **adotado**: guarda a origem nova e lembra as antigas. |
 | **Panorama** | O resumo do ícone ao lado do relógio: tudo guardado ou o que falta. |
 | **Momento** | Até onde a pessoa chegou no mundo: tempo de jogo, mortes e conquistas. Vem dos arquivos do jogo, no mundo ou dentro da cópia. |

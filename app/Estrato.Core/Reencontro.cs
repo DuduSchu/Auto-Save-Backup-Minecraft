@@ -3,7 +3,8 @@ using System.Text.RegularExpressions;
 namespace Estrato.Core;
 
 /// <summary>Um mundo que tem cópias e não está no jogo. Motivo vazio = pode voltar com um clique.</summary>
-public sealed record Perdido(string Nome, Copia? Melhor, string Motivo);
+/// <param name="Preterida">Uma cópia mais nova que a melhor, mas suspeita ou com problema. A pessoa precisa saber que ela existe.</param>
+public sealed record Perdido(string Nome, Copia? Melhor, string Motivo, Copia? Preterida = null);
 
 /// <summary>O que aconteceu com um mundo no reencontro. Problema vazio = voltou.</summary>
 public sealed record Volta(string Nome, Copia? Copia, string Problema);
@@ -113,7 +114,7 @@ public static partial class Reencontro
                 try { Localizar(d.Origem, ajustes, existe: existe); } catch (Falha) { continue; }   // a outra conta cuida do que é dela
             var motivo = Ocupado(lugar, ajustes.Destino) ? "já existe outro com este nome aqui. Na tela dele, você pode trazê-lo com um nome novo."
                 : melhor is null ? "nenhuma cópia dele parece boa. Escolha uma na tela dele." : "";
-            achados.Add((new(nome, melhor, motivo), (melhor ?? copias[0]).Data, lugar.Mundo));
+            achados.Add((new(nome, melhor, motivo, melhor is null || copias[0].Nome == melhor.Nome ? null : copias[0]), (melhor ?? copias[0]).Data, lugar.Mundo));
         }
         // Dois depósitos do mesmo mundo (dois Windows formatados, por exemplo): vem o de cópia mais nova
         return [.. achados.OrderByDescending(a => a.Nova).Select((a, i) =>

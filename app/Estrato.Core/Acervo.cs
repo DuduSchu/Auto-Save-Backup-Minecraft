@@ -28,7 +28,7 @@ public static class Acervo
         var semDisco = ajustes.Destino != "" && !Discos.Ligado(ajustes.Destino);
         foreach (var m in Mundos.Listar(ajustes))
         {
-            var d = depositos.FirstOrDefault(d => Arquivos.MesmoCaminho(d.Origem, m.Pasta));
+            var d = Deposito.Do(depositos, m.Pasta);
             var copias = d?.Copias() ?? [];
             var fora = ajustes.EstaFora(m.Pasta);
             itens.Add(new(m.Nome, m.Pasta, fora ? Protecoes.Fora : copias.Count > 0 ? Protecoes.Protegido : semDisco ? Protecoes.SemDisco : Protecoes.SemCopia,

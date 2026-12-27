@@ -115,10 +115,13 @@ public sealed class TelaDeAjustes : UserControl
         if (await _janela.Perguntar("Trocar a pasta das cópias?", $"As próximas cópias vão para {nova}. As que já existem continuam em {atual} e só voltam a aparecer aqui se você escolher aquela pasta de novo.", "Trocar"))
         {
             // Se a pasta já tem cópias, guarda pelo menos os dias que estão lá: voltar para ela não pode apagar nenhuma
-            var dias = await Task.Run(() => { try { return Limpeza.DiasJaGuardados(nova); } catch (Exception e) when (Falha.Prevista(e)) { return 0; } });
+            var dias = await JaGuardados(nova);
             if (await Mudar(x => { x.Destino = nova; x.DiasGuardados = Math.Max(x.DiasGuardados, dias); }, refazer: true)) await _janela.OferecerReencontro();
         }
     }
+
+    static Task<int> JaGuardados(string pasta) =>
+        Task.Run(() => { try { return Limpeza.DiasJaGuardados(pasta); } catch (Exception e) when (Falha.Prevista(e)) { return 0; } });
 
     Control BackupEmNuvem(Ajustes a)
     {
@@ -127,7 +130,9 @@ public sealed class TelaDeAjustes : UserControl
         return Parte("Backup em nuvem", "Uma segunda cópia, fora do computador.",
             new EscolhaDaNuvem(_janela, a.DestinoExtra, async pasta =>
             {
-                var deu = await Mudar(x => x.DestinoExtra = pasta);
+                // Como na pasta das cópias: escolher uma que já tem cópias não pode apagar nenhuma
+                var ja = await JaGuardados(pasta);
+                var deu = await Mudar(x => { x.DestinoExtra = pasta; x.DiasNoExtra = Math.Max(x.DiasNoExtra, ja); }, refazer: ja > _central.Ajustes.DiasNoExtra);
                 if (deu) dias.IsVisible = pasta != "";
                 return deu;
             }), dias);

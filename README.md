@@ -25,7 +25,7 @@ Pronto. Depois disso, pode apagar o arquivo baixado: o programa se instala na su
 |---|---|
 | **Copia sozinho** | Espera o jogo **e** o launcher fecharem e os arquivos pararem de ser gravados. |
 | **Confere tudo** | Relê a cópia inteira do disco e compara com o original. Só depois ela substitui a anterior. |
-| **Ronda das cópias** | Uma vez por dia, com o PC parado, relê uma cópia antiga. Se ela estragou, avisa antes de você precisar dela. |
+| **Ronda das cópias** | Uma vez por dia, de preferência com o PC parado, relê uma cópia antiga. Se ela estragou, avisa antes de você precisar dela. |
 | **Conta a história** | Cada cópia mostra quanto você jogou, as conquistas e as mortes desde a anterior. Antes de voltar no tempo, você vê o que deixa para trás. |
 | **Percebe estragos** | Se o mundo ou um pedaço do terreno estiver danificado, avisa e fixa a última cópia boa. |
 | **Percebe sumiços** | Se parte do terreno desaparecer, ou outro mundo ocupar a mesma pasta, avisa e fixa a última cópia do que havia antes. |

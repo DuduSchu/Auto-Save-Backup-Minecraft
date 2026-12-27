@@ -41,6 +41,17 @@ public sealed class TestesDoPanorama : IDisposable
     }
 
     [Fact]
+    public void Queda_de_luz_nao_prende_o_dourado_e_a_copia_diz_que_esta_guardando()
+    {
+        var suspeita = Copia(suspeita: true);
+        var precaucao = suspeita with { Manifesto = suspeita.Manifesto with { motivo = "inicializacao" } };
+        Assert.True(Ver([Item("A", copias: precaucao)]).TudoGuardado);
+        Assert.False(Ver([Item("A", copias: precaucao with { Estragada = "x" })]).TudoGuardado);
+        var jogando = Ver([Item("A", copias: Copia())], Estado.Jogando);
+        Assert.Equal("Estrato: guardando o que você jogou.", SinalDaBandeja.Texto(Ver([Item("A", copias: Copia())], Estado.Copiando, anterior: jogando)));
+    }
+
+    [Fact]
     public void Cada_falta_tem_o_seu_texto()
     {
         var bom = Item("A", copias: Copia());
@@ -66,7 +77,7 @@ public sealed class TestesDoPanorama : IDisposable
     {
         var bom = Item("A", copias: Copia());
         var antes = Ver([bom], Estado.EsperandoLauncher);
-        Assert.Same(antes, Ver([bom], estado, anterior: antes));
+        Assert.Equal(antes with { Jogando = false, Guardando = true }, Ver([bom], estado, anterior: antes));
         Assert.False(Ver([bom], estado, ligado: false, anterior: Ver([bom])).TudoGuardado);
         Assert.False(Ver([bom], estado, anterior: Ver([bom]), ajustes: new() { CopiaAutomatica = false }).TudoGuardado);   // a vigia parou neste estado
         Assert.True(Ver([bom], estado).TudoGuardado);

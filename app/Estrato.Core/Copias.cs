@@ -55,8 +55,26 @@ public sealed class Deposito
             .Select(Abrir).OfType<Deposito>()];
     }
 
-    public static Deposito? Procurar(string destino, string origem) =>
-        Listar(destino).FirstOrDefault(d => Arquivos.MesmoCaminho(d.Origem, origem));
+    public static Deposito? Procurar(string destino, string origem) => Do(Listar(destino), origem);
+
+    /// <summary>
+    /// O depósito deste mundo. Se a pessoa duplicou a pasta à mão, as duas têm a mesma origem: vale a que
+    /// tem o nome que o Estrato dá, para as próximas cópias não irem para a duplicata.
+    /// </summary>
+    public static Deposito? Do(IEnumerable<Deposito> depositos, string origem) =>
+        depositos.Where(d => Arquivos.MesmoCaminho(d.Origem, origem)).MinBy(d => d.Ordem);
+
+    // 1 = "Mundo", 2 = "Mundo (2)"; qualquer outro nome fica por último
+    int Ordem
+    {
+        get
+        {
+            var (pasta, mundo) = (Path.GetFileName(Pasta), Origem.Split('\\', '/').Last(p => p != ""));
+            if (string.Equals(pasta, mundo, StringComparison.OrdinalIgnoreCase)) return 1;
+            return pasta.StartsWith(mundo + " (", StringComparison.OrdinalIgnoreCase) && pasta.EndsWith(')')
+                && int.TryParse(pasta.AsSpan(mundo.Length + 2, pasta.Length - mundo.Length - 3), out var n) ? n : int.MaxValue;
+        }
+    }
 
     /// <summary>O depósito a que este arquivo pertence; nada se a cópia estiver solta em outro lugar.</summary>
     public static Deposito? DoArquivo(string arquivoDaCopia)
@@ -91,8 +109,8 @@ public sealed class Deposito
         todos.Where(d => principal.Antigas.Any(a => Arquivos.MesmoCaminho(a, d.Origem))).MaxBy(d => d.Datas().DefaultIfEmpty().Max())?.Adotar(principal.Origem);
     }
 
-    /// <summary>As datas das cópias, só pelos nomes dos arquivos, sem abrir nenhum.</summary>
-    public List<DateTime> Datas() => [.. new[] { Pasta, Path.Combine(Pasta, FormatoDaCopia.PastaDasFixadas) }.Where(Directory.Exists)
+    /// <summary>As datas das cópias, só pelos nomes dos arquivos, sem abrir nenhum (na nuvem, abrir faria baixar).</summary>
+    public List<DateTime> Datas(bool comFixadas = true) => [.. (comFixadas ? new[] { Pasta, Path.Combine(Pasta, FormatoDaCopia.PastaDasFixadas) } : [Pasta]).Where(Directory.Exists)
         .SelectMany(p => Directory.GetFiles(p, "*.zip")).Select(FormatoDaCopia.DataDe).OfType<DateTime>()];
 
     public bool TemCopias => Datas().Count > 0;

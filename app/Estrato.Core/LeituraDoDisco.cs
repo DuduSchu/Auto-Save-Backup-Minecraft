@@ -80,8 +80,12 @@ public sealed class LeituraDoDisco : Stream
         set { ArgumentOutOfRangeException.ThrowIfNegative(value); _posicao = value; }
     }
 
-    public override long Seek(long distancia, SeekOrigin de) =>
-        Position = distancia + de switch { SeekOrigin.Begin => 0, SeekOrigin.Current => _posicao, _ => Length };
+    public override long Seek(long distancia, SeekOrigin de)
+    {
+        var alvo = distancia + de switch { SeekOrigin.Begin => 0, SeekOrigin.Current => _posicao, _ => Length };
+        if (alvo < 0) throw new IOException("O arquivo aponta para uma posição que não existe.");   // o índice do zip está estragado
+        return _posicao = alvo;
+    }
 
     public override bool CanRead => true;
     public override bool CanSeek => true;

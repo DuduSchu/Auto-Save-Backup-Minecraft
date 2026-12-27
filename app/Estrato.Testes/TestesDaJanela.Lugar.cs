@@ -89,4 +89,31 @@ public sealed partial class TestesDaJanela
         janela.Close();
         return true;
     }, CancellationToken.None);
+
+    [Fact]
+    public Task Lugar_marcado_nao_esconde_que_a_copia_esta_estragada() => Sessao.Dispatch<bool>(async () =>
+    {
+        var mundo = f.Mundo("Consolidado", regioes: 0);
+        for (var i = 0; i < 3; i++)
+        {
+            Explorar(mundo, (uint)(1000 + i), i, 30);
+            f.Copiar();
+            Fabrica.Envelhecer(f.Copias().First(c => c.Data.Date == DateTime.Today), DateTime.Today.AddDays(i - 4).AddHours(20));
+        }
+        Explorar(mundo, 2000, 9, 30);
+        var copias = f.Copias();
+        Deposito.DoArquivo(copias[0].Arquivo)!.AnotarConferencia(copias[0].Nome, "dano", DateTime.Now);
+        var janela = new JanelaPrincipal(Central());
+        janela.Show();
+        await Esperar(janela, () => Textos(janela).Any(t => t.Contains("chunks explorados")));
+        Assert.Contains(Textos(janela), t => t.Contains("o que você jogou desde a anterior"));
+        janela.GetVisualDescendants().OfType<TextBox>().First(t => AutomationProperties.GetName(t)!.StartsWith("Coordenadas")).Text = "0 0";
+        Clicar(Botao(janela, "Marcar"));
+        await Esperar(janela, () => Textos(janela).Any(t => t.Contains("A mais nova que não está estragada")));
+        Assert.Contains("Estragada, outra versão deste lugar", Textos(janela));
+        Assert.DoesNotContain(Textos(janela), t => t.Contains("o que você jogou desde a anterior"));
+        Fotografar(janela, "lugar-estragada");
+        janela.Close();
+        return true;
+    }, CancellationToken.None);
 }

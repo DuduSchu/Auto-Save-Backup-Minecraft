@@ -238,4 +238,20 @@ public sealed class TestesDoReencontro : IDisposable
         f.Ajustes.Gravar(arquivo);
         Assert.DoesNotContain("Perfil", File.ReadAllText(arquivo));
     }
+
+    [Fact]
+    public void Conta_que_ha_uma_copia_mais_nova_com_problema()
+    {
+        var mundo = f.Mundo();
+        f.Copiar();
+        Fabrica.Envelhecer(f.Copias()[0], DateTime.Today.AddDays(-2));
+        Fabrica.Jogar(mundo, 7);
+        f.Copiar();
+        Directory.Delete(mundo, true);
+        Assert.Null(Assert.Single(Reencontro.Procurar(f.Ajustes)).Preterida);
+        var copias = f.Copias();
+        Deposito.DoArquivo(copias[0].Arquivo)!.AnotarConferencia(copias[0].Nome, "estragada", DateTime.Now);
+        var p = Assert.Single(Reencontro.Procurar(f.Ajustes));
+        Assert.Equal((copias[1].Nome, copias[0].Nome), (p.Melhor!.Nome, p.Preterida!.Nome));
+    }
 }

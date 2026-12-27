@@ -46,7 +46,7 @@ public readonly partial record struct Lugar(Dimensao Dimensao, int X0, int Z0, i
     private static partial Regex Coordenadas();
 
     /// <summary>
-    /// Compara o lugar no mundo com cada cópia. Sem o mundo (nulo), compara com a cópia mais nova que puder ser lida.
+    /// Compara o lugar no mundo com cada cópia. Sem o mundo (nulo), compara com a cópia mais nova que puder ser lida, de preferência uma que não esteja estragada.
     /// Uma diferença nunca é escondida: o que não deu para ler volta como NaoLida.
     /// </summary>
     /// <param name="copias">Da mais nova para a mais antiga.</param>
@@ -59,7 +59,7 @@ public readonly partial record struct Lugar(Dimensao Dimensao, int X0, int Z0, i
             try { lidas[c.Arquivo] = c.Problema == "" ? DaCopia(c) : null; }
             catch (Exception e) when (Falha.Prevista(e) || e is InvalidDataException) { lidas[c.Arquivo] = null; }
         }
-        var referencia = mundo is null ? copias.FirstOrDefault(c => lidas[c.Arquivo] is not null) : null;
+        var referencia = mundo is null ? copias.Where(c => lidas[c.Arquivo] is not null).OrderBy(c => c.Estragada != "").FirstOrDefault() : null;
         var hoje = mundo is not null ? DoMundo(mundo) : referencia is null ? null : lidas[referencia.Arquivo];
         return new(hoje?.Any(d => d != 0) == true, referencia, lidas.ToDictionary(p => p.Key, p =>
             p.Value is not { } datas || hoje is null ? VersaoDoLugar.NaoLida
@@ -96,10 +96,13 @@ public readonly partial record struct Lugar(Dimensao Dimensao, int X0, int Z0, i
                     var lidos = f.ReadAtLeast(cabecalho, cabecalho.Length, false);
                     if (exigirInteiro && lidos > 0 && lidos < cabecalho.Length) return null;
                     var regiao = Regiao.LerDatas(cabecalho.AsSpan(0, lidos));
-                    if (regiao.All(d => d == 0)) continue;   // como no mapa: a pasta vazia não esconde a outra
                     for (var z = Math.Max(Z0, rz * L); z <= Math.Min(Z1, rz * L + L - 1); z++)
                         for (var x = Math.Max(X0, rx * L); x <= Math.Min(X1, rx * L + L - 1); x++)
-                            datas[(z - Z0) * largura + x - X0] = regiao[(z - rz * L) * L + x - rx * L];
+                        {
+                            // Como no mapa: com a região na pasta antiga e na da 26.1, vale o chunk mais novo
+                            ref var data = ref datas[(z - Z0) * largura + x - X0];
+                            data = Math.Max(data, regiao[(z - rz * L) * L + x - rx * L]);
+                        }
                 }
         return datas;
     }
