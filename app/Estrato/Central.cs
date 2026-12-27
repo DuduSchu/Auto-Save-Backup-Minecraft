@@ -7,14 +7,15 @@ public sealed class Central
 {
     readonly string _dados;
     readonly SemaphoreSlim _umaPorVez = new(1);
-    readonly Lock _dosAjustes = new();
-    Ajustes _ajustes;
+    readonly Lock _gravando = new();   // só quem muda os ajustes espera; ler nunca espera pelo disco
+    volatile Ajustes _ajustes;
     CancellationTokenSource? _parar;
 
     public Diario Diario { get; }
     public Vigia? Vigia { get; private set; }
     public ISonda Sonda { get; init; } = new SondaDoWindows();
-    public Ajustes Ajustes { get { lock (_dosAjustes) return _ajustes; } }
+    /// <summary>Os ajustes que valem agora. Não altere este objeto: use <see cref="Mudar"/>.</summary>
+    public Ajustes Ajustes => _ajustes;
     public bool Ocupado => _umaPorVez.CurrentCount == 0;
     public string Dados => _dados;
 
@@ -31,14 +32,33 @@ public sealed class Central
         if (_ajustes.Configurado) Launchers.Completar(_ajustes);
     }
 
-    public void Salvar(Ajustes novos)
+    /// <summary>
+    /// O caminho para mudar um ajuste: altera uma cópia do que vale agora, grava e só então passa a valer.
+    /// Uma mudança por vez, para duas ao mesmo tempo não se desfazerem. Se algo falhar, nada muda.
+    /// </summary>
+    public void Mudar(Action<Ajustes> mudar, bool validar = false)
     {
-        lock (_dosAjustes)
+        lock (_gravando)
         {
-            novos.Gravar(Path.Combine(_dados, "ajustes.json"));
-            _ajustes = novos;
+            var novos = _ajustes.Clonar();
+            mudar(novos);
+            if (validar) novos.Validar();
+            Trocar(novos);
         }
         Mudou?.Invoke();
+    }
+
+    /// <summary>Troca todos os ajustes de uma vez. É para a primeira abertura, quando ainda não há nenhum.</summary>
+    public void Salvar(Ajustes novos)
+    {
+        lock (_gravando) Trocar(novos);
+        Mudou?.Invoke();
+    }
+
+    void Trocar(Ajustes novos)
+    {
+        novos.Gravar(Path.Combine(_dados, "ajustes.json"));
+        _ajustes = novos;
     }
 
     /// <summary>Começa a vigia. Roda até o programa fechar; só age quando a cópia automática está ligada.</summary>
@@ -285,9 +305,8 @@ public sealed class Central
     {
         var nome = Restauracao.AbrirComoNovo(copia.Arquivo, escolhido, Ajustes, progresso, parar);
         // Um mundo tirado de uma cópia não precisa ser copiado de novo
-        var novos = Ajustes.Clonar();
-        novos.TirarDaProtecao(Path.Combine(Restauracao.PastaDosMundos(copia.Arquivo, novos), nome));
-        Salvar(novos);
+        var pasta = Path.Combine(Restauracao.PastaDosMundos(copia.Arquivo, Ajustes), nome);
+        Mudar(a => a.TirarDaProtecao(pasta));
         Diario.Anotar(Diario.Tipo.Copia, $"Criei o mundo {nome} a partir da cópia.");
         return nome;
     });

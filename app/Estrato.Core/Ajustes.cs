@@ -49,6 +49,21 @@ public sealed class Ajustes
     /// <summary>Onde há cópias: a pasta principal e, se escolhida, a da nuvem.</summary>
     public IEnumerable<string> Destinos() => new[] { Destino, DestinoExtra }.Where(d => d != "");
 
+    /// <summary>
+    /// Passa a usar estas pastas (nada = fica a que está). Uma pasta que já tem cópias mantém pelo menos os dias que
+    /// estão lá: escolher não pode apagar nenhuma. Lê o disco antes de devolver a mudança; se não conseguir ler, nada muda.
+    /// </summary>
+    public static Action<Ajustes> UsarPastas(string? destino = null, string? nuvem = null)
+    {
+        int Ja(string? pasta) => pasta is null or "" ? 0 : Limpeza.DiasJaGuardados(pasta);
+        var (dias, naNuvem) = (Ja(destino), Ja(nuvem));
+        return a =>
+        {
+            (a.Destino, a.DestinoExtra) = (destino ?? a.Destino, nuvem ?? a.DestinoExtra);
+            (a.DiasGuardados, a.DiasNoExtra) = (Math.Max(a.DiasGuardados, dias), Math.Max(a.DiasNoExtra, naNuvem));
+        };
+    }
+
     public Ajustes Clonar()
     {
         var copia = JsonSerializer.Deserialize<Ajustes>(JsonSerializer.Serialize(this))!;

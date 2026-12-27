@@ -24,16 +24,12 @@ public sealed class TelaDeAjustes : UserControl
     /// Grava a mudança na hora. Se for inválida, explica e mostra de novo o que valia.
     /// A tela só é refeita quando a mudança acrescenta ou tira itens dela.
     /// </summary>
-    async Task<bool> Mudar(Action<Ajustes> mudar, bool refazer = false)
+    Task<bool> Mudar(Action<Ajustes> mudar, bool refazer = false) => Mudar(() => Task.FromResult(mudar), refazer);
+
+    async Task<bool> Mudar(Func<Task<Action<Ajustes>>> preparar, bool refazer = false)
     {
-        var deu = await _janela.Tentar("Esta mudança não foi feita", () =>
-        {
-            var novos = _central.Ajustes.Clonar();
-            mudar(novos);
-            novos.Validar();
-            _central.Salvar(novos);
-            return Task.CompletedTask;
-        }, mesmoOcupado: true);   // a cópia em andamento segue com os ajustes de quando começou
+        var deu = await _janela.Tentar("Esta mudança não foi feita", async () => _central.Mudar(await preparar(), validar: true),
+            mesmoOcupado: true);   // a cópia em andamento segue com os ajustes de quando começou
         if (!deu || refazer) Montar();
         return deu;
     }
@@ -113,15 +109,8 @@ public sealed class TelaDeAjustes : UserControl
         var atual = _central.Ajustes.Destino;
         if (await _janela.EscolherPasta("Onde guardar as cópias") is not { } nova || Arquivos.MesmoCaminho(nova, atual)) return;
         if (await _janela.Perguntar("Trocar a pasta das cópias?", $"As próximas cópias vão para {nova}. As que já existem continuam em {atual} e só voltam a aparecer aqui se você escolher aquela pasta de novo.", "Trocar"))
-        {
-            // Se a pasta já tem cópias, guarda pelo menos os dias que estão lá: voltar para ela não pode apagar nenhuma
-            var dias = await JaGuardados(nova);
-            if (await Mudar(x => { x.Destino = nova; x.DiasGuardados = Math.Max(x.DiasGuardados, dias); }, refazer: true)) await _janela.OferecerReencontro();
-        }
+            if (await Mudar(() => Task.Run(() => Ajustes.UsarPastas(destino: nova)), refazer: true)) await _janela.OferecerReencontro();
     }
-
-    static Task<int> JaGuardados(string pasta) =>
-        Task.Run(() => { try { return Limpeza.DiasJaGuardados(pasta); } catch (Exception e) when (Falha.Prevista(e)) { return 0; } });
 
     Control BackupEmNuvem(Ajustes a)
     {
@@ -130,10 +119,10 @@ public sealed class TelaDeAjustes : UserControl
         return Parte("Backup em nuvem", "Uma segunda cópia, fora do computador.",
             new EscolhaDaNuvem(_janela, a.DestinoExtra, async pasta =>
             {
-                // Como na pasta das cópias: escolher uma que já tem cópias não pode apagar nenhuma
-                var ja = await JaGuardados(pasta);
-                var deu = await Mudar(x => { x.DestinoExtra = pasta; x.DiasNoExtra = Math.Max(x.DiasNoExtra, ja); }, refazer: ja > _central.Ajustes.DiasNoExtra);
+                var antes = _central.Ajustes.DiasNoExtra;
+                var deu = await Mudar(() => Task.Run(() => Ajustes.UsarPastas(nuvem: pasta)));
                 if (deu) dias.IsVisible = pasta != "";
+                if (deu && antes != _central.Ajustes.DiasNoExtra) Montar();   // a pasta já tinha mais dias: mostra o número novo
                 return deu;
             }), dias);
     }
@@ -200,9 +189,7 @@ public sealed class TelaDeAjustes : UserControl
         await _janela.Tentar("Não consegui remover", [System.Runtime.Versioning.SupportedOSPlatform("windows")] async () =>
         {
             Instalacao.Remover();
-            var novos = _central.Ajustes.Clonar();
-            novos.CopiaAutomatica = false;
-            _central.Salvar(novos);
+            _central.Mudar(a => a.CopiaAutomatica = false);
             Montar();
             await _janela.Avisar("Removido", $"Para terminar, feche o Estrato e apague a pasta {Path.GetDirectoryName(Instalacao.Programa)}. Ela contém só o programa.");
             Aplicativo.Abrir(Path.GetDirectoryName(Instalacao.Programa)!);

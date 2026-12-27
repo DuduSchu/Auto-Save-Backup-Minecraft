@@ -91,9 +91,7 @@ public sealed partial class TelaDoMundo : UserControl
         if (!await _janela.Perguntar("Parar de proteger este mundo?", "O Estrato deixa de avisar sobre ele. As cópias continuam guardadas, e você ainda pode voltar para uma delas. Se voltar, ligue o mundo de novo em Ajustes.", "Parar de proteger", "")) return;
         await _janela.Tentar("Não consegui mudar", () =>
         {
-            var novos = _central.Ajustes.Clonar();
-            novos.TirarDaProtecao(_item.Pasta);
-            _central.Salvar(novos);
+            _central.Mudar(a => a.TirarDaProtecao(_item.Pasta));
             return Task.CompletedTask;
         });
     }
