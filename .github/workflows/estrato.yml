@@ -1,8 +1,8 @@
-# Compila e testa o Estrato no Windows. No master, publica a versão nova para baixar.
+# Compila e testa o Estrato no Windows. Na main, publica a versão nova para baixar.
 name: Estrato
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
 
   publicar:
     needs: windows
-    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write   # só este passo pode criar a versão para baixar
