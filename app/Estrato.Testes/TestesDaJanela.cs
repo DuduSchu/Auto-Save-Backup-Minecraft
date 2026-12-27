@@ -232,13 +232,13 @@ public sealed class TestesDaJanela : IDisposable
     }, CancellationToken.None);
 
     [Fact]
-    public Task Aviso_comum_nao_esconde_o_importante() => Sessao.Dispatch<bool>(async () =>
+    public Task Aviso_comum_nao_esconde_o_importante() => Sessao.Dispatch(() =>
     {
         AvisoFlutuante Mostrar(string titulo, bool importante) => AvisoFlutuante.Mostrar(titulo, "texto", importante, () => { });
         var importante = Mostrar("O mundo encolheu", true);
         var comum = Mostrar("Nova camada guardada", false);
         var outro = Mostrar("Cópias em dia", false);
-        await Task.Delay(100);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();   // sem espera: o aviso comum se fecha sozinho em 7 s
         Assert.Equal((true, false, true), (importante.IsVisible, comum.IsVisible, outro.IsVisible));   // comum só dá lugar a comum
         Assert.True(outro.Position.Y < importante.Position.Y, "o novo fica acima, sem cobrir");
         var repetido = Mostrar("O mundo encolheu", true);
@@ -537,8 +537,7 @@ public sealed class TestesDaJanela : IDisposable
         janela.Close();
         var aviso = new AvisoFlutuante("Nova camada guardada", "Consolidado. Cópia conferida, 519 MB.", false, () => { });
         aviso.Show();
-        await Task.Delay(200);
-        Fotografar(aviso, "aviso");
+        Fotografar(aviso, "aviso");   // sem espera: o aviso comum se fecha em 7 s, e com o PC ocupado uma espera curta passa disso
         aviso.Close();
         return true;   // sem devolver algo, o Dispatch não esperaria o teste terminar
     }, CancellationToken.None);
