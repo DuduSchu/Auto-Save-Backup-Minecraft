@@ -9,7 +9,7 @@ using static Estrato.Tema;
 namespace Estrato;
 
 /// <summary>Um mundo: à esquerda, as cópias em camadas; à direita, a camada escolhida e o mapa.</summary>
-public sealed class TelaDoMundo : UserControl
+public sealed partial class TelaDoMundo : UserControl
 {
     readonly Central _central;
     readonly JanelaPrincipal _janela;
@@ -26,10 +26,11 @@ public sealed class TelaDoMundo : UserControl
     public string? Lembrar => Escolhida == _item.Copias.FirstOrDefault()?.Nome ? null : Escolhida;
     string? Escolhida { get; set; }
 
-    public TelaDoMundo(Central central, JanelaPrincipal janela, ItemDaLista item, string? escolhida)
+    public TelaDoMundo(Central central, JanelaPrincipal janela, ItemDaLista item, string? escolhida, Lugar? marcado = null)
     {
         (_central, _janela, _item) = (central, janela, item);
         Escolhida = item.Copias.Any(c => c.Nome == escolhida) ? escolhida : item.Copias.FirstOrDefault()?.Nome;
+        _dimensao = marcado?.Dimensao ?? Dimensao.Superficie;
 
         var corpo = item.Copias.Count == 0 ? SemCopias() : new Grid
         {
@@ -37,8 +38,8 @@ public sealed class TelaDoMundo : UserControl
             Children = { new ScrollViewer { Content = Camadas() }, new ScrollViewer { Content = Coluna(18, _detalhe, QuadroDoMapa()).Margem(0, 0, 14, 0) }.Em(1) },
         };
         Content = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 22, Margin = new Thickness(28, 24, 28, 20), Children = { Cabecalho(), corpo.Em(0, 1) } };
-        if (item.Copias.Count > 0) { MostrarDetalhe(); _ = LerMapa(); }
-        DetachedFromVisualTree += (_, _) => _lendo.Cancel();
+        if (item.Copias.Count > 0) { MostrarDetalhe(); _ = LerMapa(); if (marcado is { } lugar) _ = Marcar(lugar); }
+        DetachedFromVisualTree += (_, _) => { _lendo.Cancel(); _comparando.Cancel(); };
     }
 
     bool Existe => _item.Protecao != Protecoes.Apagado;
@@ -110,7 +111,7 @@ public sealed class TelaDoMundo : UserControl
     Control Camadas()
     {
         var lista = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
-        lista.Children.Add(Faixa(new Camada(null), 46, Existe ? "Agora" : "Vazio", DesdeAUltima()));
+        lista.Children.Add(Faixa(new Camada(null), 46, TituloDaFaixa(Existe ? "Agora" : "Vazio"), TextoDaFaixa(DesdeAUltima())));
         for (var i = 0; i < _item.Copias.Count; i++)
         {
             var c = _item.Copias[i];
@@ -118,25 +119,31 @@ public sealed class TelaDoMundo : UserControl
             var dias = i + 1 < _item.Copias.Count ? (c.Data - _item.Copias[i + 1].Data).TotalDays : 1;
             var altura = 58 + Math.Clamp(dias, 0, 14) * 4;
             var (extra, cor) = Etiqueta(i);
+            var (camada, textoDaFaixa) = (new Camada(c), TextoDaFaixa(extra, cor));
+            var tituloDaFaixa = TituloDaFaixa(Quando(c.Data));
             var b = new RadioButton
             {
                 GroupName = "camadas", IsChecked = c.Nome == Escolhida,
-                Content = Faixa(new Camada(c), altura, Quando(c.Data), extra, cor),
+                Content = Faixa(camada, altura, tituloDaFaixa, textoDaFaixa),
             }.Descrito($"Cópia de {Quando(c.Data)}. {extra}");
             b.Classes.Add("linha");
             b.Classes.Add("camada");
             b.Click += (_, _) => { Escolhida = c.Nome; MostrarDetalhe(); _ = LerMapa(); };
+            _faixas.Add((c, b, camada, tituloDaFaixa, textoDaFaixa));
             lista.Children.Add(b);
         }
         lista.Children.Add(T("O cobre envelhece com a data da cópia. Quanto mais grossa a camada, mais tempo ela cobre. Ao lado, o que você jogou desde a anterior.", 13, Apagado).Margem(0, 14, 0, 0));
         return lista;
     }
 
-    static Control Faixa(Camada camada, double altura, string titulo, string texto, IBrush? cor = null)
+    static TextBlock TituloDaFaixa(string texto) => new() { Text = texto, FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Texto };
+    static TextBlock TextoDaFaixa(string texto, IBrush? cor = null) =>
+        new() { Text = texto, FontSize = 13, Foreground = cor ?? Apagado, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
+
+    static Control Faixa(Camada camada, double altura, TextBlock titulo, TextBlock texto)
     {
         (camada.Height, camada.Width) = (altura, 120);
-        var textos = Coluna(1, new TextBlock { Text = titulo, FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Texto },
-            new TextBlock { Text = texto, FontSize = 13, Foreground = cor ?? Apagado, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis }).Em(1);
+        var textos = Coluna(1, titulo, texto).Em(1);
         textos.VerticalAlignment = VerticalAlignment.Center;
         return new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14, Children = { camada, textos } };
     }
@@ -303,11 +310,11 @@ public sealed class TelaDoMundo : UserControl
         {
             var b = new RadioButton { GroupName = "dimensao", Content = T(nome, 14), IsChecked = d == _dimensao }.Descrito(nome);
             b.Classes.Add("linha");
-            b.Click += (_, _) => { _dimensao = d; _ = LerMapa(); };
+            b.Click += (_, _) => { if (d == _dimensao) return; _dimensao = d; Desmarcar(); _ = LerMapa(); };
             abas.Children.Add(b);
         }
         _mapa.Height = 250;
-        return Caixa(Coluna(12, new Grid { ColumnDefinitions = new("*,Auto"), Children = { Titulo("Terreno explorado", 20), abas.Em(1) } }, _mapa, _legenda), 18, Lateral);
+        return Caixa(Coluna(12, new Grid { ColumnDefinitions = new("*,Auto"), Children = { Titulo("Terreno explorado", 20), abas.Em(1) } }, _mapa, _legenda, EscolhaDoLugar()), 18, Lateral);
     }
 
     async Task LerMapa()
@@ -323,7 +330,7 @@ public sealed class TelaDoMundo : UserControl
                 return (Existe ? Mapa.DoMundo(_item.Pasta, dimensao, lendo.Token) : antes ?? new Mapa(), antes);
             }, lendo.Token);
             if (lendo.IsCancellationRequested) return;
-            _mapa.Mostrar(agora, antes);
+            _mapa.Mostrar(agora, antes, dimensao);
             _mapa.IsVisible = agora.Regioes.Count > 0;
             var mudados = antes is null ? 0 : Mapa.Mudados(agora, antes);
             _legenda.Text = agora.Chunks == 0 ? "Nada explorado aqui."

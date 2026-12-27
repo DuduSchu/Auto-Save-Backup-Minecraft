@@ -153,7 +153,8 @@ public sealed class JanelaPrincipal : Window
     void MostrarMundo(ItemDaLista item)
     {
         var antiga = _tela.Content as TelaDoMundo;
-        _tela.Content = new TelaDoMundo(_central, this, item, antiga?.Pasta == item.Pasta ? antiga.Lembrar : null);
+        _tela.Content = antiga?.Pasta == item.Pasta
+            ? new TelaDoMundo(_central, this, item, antiga.Lembrar, antiga.Marcado) : new TelaDoMundo(_central, this, item, null);
     }
 
     static (string, IBrush) Situacao(ItemDaLista i) => i.Protecao switch

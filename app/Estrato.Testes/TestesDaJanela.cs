@@ -11,7 +11,7 @@ namespace Estrato.Testes;
 /// <summary>
 /// Abre a janela de verdade, sem tela, com mundos fictícios. Com ESTRATO_CAPTURAS=pasta, grava as imagens.
 /// </summary>
-public sealed class TestesDaJanela : IDisposable
+public sealed partial class TestesDaJanela : IDisposable
 {
     static readonly HeadlessUnitTestSession Sessao = HeadlessUnitTestSession.StartNew(typeof(Montagem));
     readonly Fabrica f = new();
@@ -447,7 +447,7 @@ public sealed class TestesDaJanela : IDisposable
         var janela = new JanelaPrincipal(central);
         janela.Show();
         await Esperar(janela, () => janela.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Fixar"));
-        var nota = janela.GetVisualDescendants().OfType<TextBox>().Single();
+        var nota = janela.GetVisualDescendants().OfType<TextBox>().Single(t => Avalonia.Automation.AutomationProperties.GetName(t) == "Nota da cópia");
         await Apertar(janela, nota);
         nota.Text = "antes da ponte";
         await Apertar(janela, Botao(janela, "Fixar"));   // sair do campo grava a nota; o clique não pode se perder
