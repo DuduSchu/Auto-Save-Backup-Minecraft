@@ -171,6 +171,10 @@ public sealed class Central
         Resolveu?.Invoke(SemCopia);
     }
 
+    /// <summary>Os mundos em que a última cópia falhou, pela pasta; "" = a cópia inteira.</summary>
+    public List<string> FalhasDaCopia { get { lock (_falhas) return [.. _falhas.Keys]; } }
+    public bool NuvemFalhando => Volatile.Read(ref _nuvemFalhou) >= 2;
+
     int _nuvemFalhou;   // quantas vezes seguidas
     // A cópia fora do computador pode parar sem ninguém notar. Avisa na segunda falha seguida, porque ao ligar o PC
     // o aplicativo da nuvem demora a abrir, e a vigia tenta de novo um minuto depois. Na cópia manual, quem pediu já vê a resposta.
