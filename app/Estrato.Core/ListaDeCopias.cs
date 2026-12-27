@@ -8,7 +8,7 @@ public static class ListaDeCopias
     /// <summary>Refaz a lista na pasta das cópias e na da nuvem. É só uma ajuda: se falhar, as cópias continuam valendo.</summary>
     public static void Atualizar(Ajustes ajustes)
     {
-        foreach (var destino in new[] { ajustes.Destino, ajustes.DestinoExtra }.Where(d => d != "" && Directory.Exists(d)))
+        foreach (var destino in ajustes.Destinos().Where(Directory.Exists))
             try { Gravar(destino); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

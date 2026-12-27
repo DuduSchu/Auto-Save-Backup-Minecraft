@@ -30,6 +30,21 @@ public sealed class Ajustes
     public bool CopiaAutomatica { get; set; } = true;
     public List<string> MundosFora { get; set; } = [];  // pastas que a pessoa tirou da proteção
 
+    // São métodos, e não propriedades, para não irem parar no ajustes.json
+
+    /// <summary>A pessoa tirou este mundo da cópia automática?</summary>
+    public bool EstaFora(string mundo) => MundosFora.Any(f => Arquivos.MesmoCaminho(f, mundo));
+
+    public void TirarDaProtecao(string mundo) { if (!EstaFora(mundo)) MundosFora.Add(mundo); }
+    public void PorNaProtecao(string mundo) => MundosFora.RemoveAll(f => Arquivos.MesmoCaminho(f, mundo));
+
+    /// <summary>As pastas "saves" que existem hoje, das fontes ligadas ou de todas.</summary>
+    public IEnumerable<string> PastasDeMundos(bool todas = false) =>
+        Fontes.Where(f => todas || f.Ativa).SelectMany(f => Arquivos.Expandir(f.Caminho));
+
+    /// <summary>Onde há cópias: a pasta principal e, se escolhida, a da nuvem.</summary>
+    public IEnumerable<string> Destinos() => new[] { Destino, DestinoExtra }.Where(d => d != "");
+
     public Ajustes Clonar() => JsonSerializer.Deserialize<Ajustes>(JsonSerializer.Serialize(this))!;
 
     /// <summary>Lê os ajustes. Arquivo ilegível é guardado à parte, nunca sobrescrito em silêncio.</summary>
@@ -53,11 +68,10 @@ public sealed class Ajustes
         if (DestinoExtra != "" && !CaminhoCompleto(DestinoExtra))
             throw new Falha("A pasta do backup em nuvem precisa do caminho completo, com a letra do disco.", TipoDeFalha.Configuracao);
         if (DiasGuardados < 1 || DiasNoExtra < 1 || DiasDeIdade < 0) throw new Falha("Guarde cópias de pelo menos 1 dia.", TipoDeFalha.Configuracao);
-        var destinos = new List<string> { Arquivos.CaminhoReal(Destino) };
-        if (DestinoExtra != "") destinos.Add(Arquivos.CaminhoReal(DestinoExtra));
+        var destinos = Destinos().Select(d => Arquivos.CaminhoReal(d)).ToList();
         if (destinos.Count == 2 && Arquivos.MesmoCaminho(destinos[0], destinos[1]))
             throw new Falha("A pasta do backup em nuvem é a mesma da pasta das cópias. Escolha outro lugar.", TipoDeFalha.Configuracao);
-        foreach (var saves in Fontes.Where(f => f.Ativa).SelectMany(f => Arquivos.Expandir(f.Caminho)))
+        foreach (var saves in PastasDeMundos())
             foreach (var destino in destinos)
                 if (Arquivos.Dentro(destino, Arquivos.CaminhoReal(saves)))
                     throw new Falha($"A pasta das cópias não pode ficar dentro da pasta dos mundos: {destino}", TipoDeFalha.Configuracao);

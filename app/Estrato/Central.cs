@@ -2,14 +2,6 @@ using Estrato.Core;
 
 namespace Estrato;
 
-public enum Protecoes { Protegido, SemCopia, Apagado, Fora }
-
-/// <summary>Um mundo como aparece na lista: o que está no jogo e as cópias dele.</summary>
-public sealed record ItemDaLista(string Nome, string Pasta, Protecoes Protecao, FichaDoMundo Ficha, List<Copia> Copias, bool NoJogo)
-{
-    public string Titulo => Ficha.Titulo is "" ? Nome : Ficha.Titulo;
-}
-
 /// <summary>Liga a janela ao motor: guarda os ajustes, roda a vigia e faz uma operação por vez.</summary>
 public sealed class Central
 {
@@ -60,7 +52,7 @@ public sealed class Central
                 Avisou?.Invoke("Mundo recolocado", $"A restauração de {nome} parou no meio. O mundo voltou a ser o de antes.", true);
             }
         }
-        catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { Diario.Anotar(Diario.Tipo.Erro, e.Message); }
+        catch (Exception e) when (Falha.Prevista(e)) { Diario.Anotar(Diario.Tipo.Erro, e.Message); }
 
         Vigia = new Vigia(Sonda, () => Ajustes, (motivo, minutos, sessao) => Copiar(motivo, minutos, sessao, null).GetAwaiter().GetResult(), _dados);
         Vigia.Avisou += t => Diario.Anotar(Diario.Tipo.Info, t);
@@ -90,38 +82,12 @@ public sealed class Central
                 Diario.Anotar(Diario.Tipo.Info, $"{s.Mundo}: apaguei a cópia de {s.Copia.Data:dd/MM/yyyy 'às' HH:mm}{(s.NaNuvem ? " da nuvem" : "")}, que passou do limite de tempo.");
             if (sairam.Count > 0) Mudou?.Invoke();
         }
-        catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { Diario.Anotar(Diario.Tipo.Info, $"A limpeza por tempo fica para depois. {e.Message}"); }
+        catch (Exception e) when (Falha.Prevista(e)) { Diario.Anotar(Diario.Tipo.Info, $"A limpeza por tempo fica para depois. {e.Message}"); }
     }
 
     // ---------- Lista ----------
 
-    public Task<List<ItemDaLista>> Listar() => Task.Run(() =>
-    {
-        var ajustes = Ajustes;
-        var itens = new List<ItemDaLista>();
-        List<Deposito> depositos;
-        try { depositos = Deposito.Listar(ajustes.Destino); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { depositos = []; }
-        foreach (var m in Mundos.Listar(ajustes))
-        {
-            var d = depositos.FirstOrDefault(d => Arquivos.MesmoCaminho(d.Origem, m.Pasta));
-            var copias = d?.Copias() ?? [];
-            var fora = ajustes.MundosFora.Any(f => Arquivos.MesmoCaminho(f, m.Pasta));
-            itens.Add(new(m.Nome, m.Pasta, fora ? Protecoes.Fora : copias.Count > 0 ? Protecoes.Protegido : Protecoes.SemCopia,
-                Mundos.LerFicha(m.Pasta), copias, true));
-        }
-        // Cópias de mundos que saíram do jogo continuam aqui, prontas para voltar
-        foreach (var d in depositos.Where(d => !itens.Any(i => Arquivos.MesmoCaminho(i.Pasta, d.Origem))))
-        {
-            var copias = d.Copias();
-            if (copias.Count == 0) continue;
-            var nome = copias.FirstOrDefault(c => c.Problema == "")?.Manifesto.mundo ?? Path.GetFileName(d.Pasta);
-            var existe = Directory.Exists(d.Origem);
-            itens.Add(new(nome, d.Origem, existe ? Protecoes.Fora : Protecoes.Apagado,
-                existe ? Mundos.LerFicha(d.Origem) : new FichaDoMundo { Titulo = nome, Versao = copias[0].Manifesto.versao }, copias, false));
-        }
-        return itens.OrderBy(i => i.Protecao switch { Protecoes.Apagado => 1, Protecoes.Fora => 2, _ => 0 }).ThenByDescending(i => i.Ficha.UltimaVez ?? i.Copias.FirstOrDefault()?.Data).ToList();
-    });
+    public Task<List<ItemDaLista>> Listar() => Task.Run(() => Acervo.Listar(Ajustes));
 
     // ---------- Operações ----------
 
@@ -162,7 +128,7 @@ public sealed class Central
             foreach (var r in resultados) Contar(r, motivo);
             return resultados;
         }
-        catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (Falha.Prevista(e))
         {
             Diario.Anotar(Diario.Tipo.Erro, $"A cópia não foi feita. {e.Message}");
             if (motivo != Motivo.Manual && e is not Falha { Tipo: TipoDeFalha.EmUso }) AvisarFalha(e.Message);
@@ -218,8 +184,7 @@ public sealed class Central
         var nome = Restauracao.AbrirComoNovo(copia.Arquivo, escolhido, Ajustes, progresso, parar);
         // Um mundo tirado de uma cópia não precisa ser copiado de novo
         var novos = Ajustes.Clonar();
-        var pasta = Path.Combine(Path.GetDirectoryName(copia.Manifesto.origem)!, nome);
-        if (!novos.MundosFora.Any(f => Arquivos.MesmoCaminho(f, pasta))) novos.MundosFora.Add(pasta);
+        novos.TirarDaProtecao(Path.Combine(Path.GetDirectoryName(copia.Manifesto.origem)!, nome));
         Salvar(novos);
         Diario.Anotar(Diario.Tipo.Copia, $"Criei o mundo {nome} a partir da cópia.");
         return nome;
@@ -235,21 +200,14 @@ public sealed class Central
     /// <summary>Muda a nota ou o "fixada" de uma cópia, com a trava, para não esbarrar em uma cópia em andamento.</summary>
     public Task<bool> Marcar(ItemDaLista item, Copia copia, bool? fixar = null, string? nota = null) => Sozinho((_, _) =>
     {
-        using var trava = Trava.Pegar(Arquivos.CaminhoReal(Ajustes.Destino));
-        var deposito = Deposito.Procurar(Ajustes.Destino, item.Pasta) ?? throw new Falha("Não achei a pasta das cópias deste mundo.");
-        if (nota is not null) deposito.Anotar(copia.Nome, nota);
-        if (fixar is { } f) deposito.Fixar(copia, f);
-        ListaDeCopias.Atualizar(Ajustes);
+        Acervo.Marcar(Ajustes, item.Pasta, copia, fixar, nota);
         return true;
     }, avisar: fixar is not null);   // uma nota não muda a tela, que já mostra o que foi escrito
 
     /// <summary>Exclui uma cópia a pedido da pessoa. Vai para a Lixeira; a da nuvem, se houver, continua lá.</summary>
     public Task<bool> Excluir(ItemDaLista item, Copia copia) => Sozinho((_, _) =>
     {
-        using var trava = Trava.Pegar(Arquivos.CaminhoReal(Ajustes.Destino));
-        if (!File.Exists(copia.Arquivo)) throw new Falha("Esta cópia já não está na pasta.");
-        Arquivos.MandarParaLixeira(copia.Arquivo);
-        ListaDeCopias.Atualizar(Ajustes);
+        Acervo.Excluir(Ajustes, copia);
         Diario.Anotar(Diario.Tipo.Info, $"{item.Nome}: a cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} foi excluída a pedido.");
         return true;
     });

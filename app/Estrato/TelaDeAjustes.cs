@@ -158,13 +158,12 @@ public sealed class TelaDeAjustes : UserControl
     static List<Mundo> MundosDe(List<Fonte> fontes)
     {
         try { return Mundos.Listar(new Ajustes { Fontes = fontes }); }
-        catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { return []; }
+        catch (Exception e) when (Falha.Prevista(e)) { return []; }
     }
 
-    Control ChaveDoMundo(Ajustes a, Mundo m) => Chave(m.Nome, !a.MundosFora.Any(f => Arquivos.MesmoCaminho(f, m.Pasta)), v => Mudar(x =>
+    Control ChaveDoMundo(Ajustes a, Mundo m) => Chave(m.Nome, !a.EstaFora(m.Pasta), v => Mudar(x =>
     {
-        x.MundosFora.RemoveAll(f => Arquivos.MesmoCaminho(f, m.Pasta));
-        if (!v) x.MundosFora.Add(m.Pasta);
+        if (v) x.PorNaProtecao(m.Pasta); else x.TirarDaProtecao(m.Pasta);
     }));
 
     async Task AdicionarFonte()

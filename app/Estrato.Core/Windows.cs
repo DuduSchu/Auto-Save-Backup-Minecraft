@@ -190,34 +190,3 @@ public static partial class FerramentaAntiga
         if (EmExecucao()) File.WriteAllText(Path.Combine(Dados, "parar"), "parar");
     }
 }
-
-public static class Discos
-{
-    /// <summary>As duas pastas estão no mesmo disco físico? Se ele falhar, perdem-se o mundo e a cópia.</summary>
-    public static bool MesmoDisco(string a, string b)
-    {
-        if (!OperatingSystem.IsWindows()) return false;
-        var (ra, rb) = (Path.GetPathRoot(Path.GetFullPath(a))!, Path.GetPathRoot(Path.GetFullPath(b))!);
-        return Arquivos.MesmoCaminho(ra, rb) || Numero(ra) is { } n && n == Numero(rb);
-    }
-
-    [SupportedOSPlatform("windows")]
-    static unsafe int? Numero(string raiz)
-    {
-        if (raiz.Length < 2 || raiz[1] != ':') return null;
-        var volume = CreateFileW($@"\\.\{raiz[..2]}", 0, 3, 0, 3, 0, 0);   // acesso 0: só pergunta, não abre os dados
-        if (volume == -1) return null;
-        try
-        {
-            var dados = stackalloc int[64];
-            return DeviceIoControl(volume, 0x560000, null, 0, dados, 256, out _, 0) && dados[0] > 0 ? dados[2] : null;
-        }
-        finally { CloseHandle(volume); }
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    static extern nint CreateFileW(string nome, uint acesso, uint partilha, nint seguranca, uint modo, uint opcoes, nint modelo);
-    [DllImport("kernel32.dll")]
-    static extern unsafe bool DeviceIoControl(nint alca, uint codigo, void* entrada, int tamanho, void* saida, int tamanhoSaida, out int bytes, nint espera);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(nint alca);
-}

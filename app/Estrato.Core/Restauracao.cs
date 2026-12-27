@@ -26,11 +26,10 @@ public sealed class Restauracao(Func<bool> jogoAberto)
     /// <summary>Troca o mundo atual pela cópia. Devolve onde o mundo atual ficou guardado, ou nada se ele não existia.</summary>
     public string? Restaurar(string arquivo, Ajustes ajustes, IProgress<Progresso>? progresso = null, CancellationToken parar = default)
     {
-        Manifesto m;
-        using (var zip = FormatoDaCopia.Abrir(arquivo)) m = FormatoDaCopia.LerManifesto(zip);
+        var m = FormatoDaCopia.LerManifesto(arquivo);
         var mundo = Localizar(m, ajustes);
         ExigirFechado(mundo);
-        using var trava = Trava.Pegar(Arquivos.CaminhoReal(DestinoQueContem(arquivo)));
+        using var trava = Trava.Pegar(Deposito.DestinoDe(arquivo));
         var trabalho = Trabalho(Path.GetDirectoryName(mundo)!);
         Directory.CreateDirectory(trabalho);
         Desfazer(trabalho);
@@ -78,7 +77,7 @@ public sealed class Restauracao(Func<bool> jogoAberto)
     {
         var usados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (Directory.Exists(saves)) usados.UnionWith(Directory.EnumerateFileSystemEntries(saves).Select(p => Path.GetFileName(p)));
-        foreach (var destino in new[] { ajustes.Destino, ajustes.DestinoExtra })
+        foreach (var destino in ajustes.Destinos())
             foreach (var d in Deposito.Listar(destino))
                 if (Path.GetDirectoryName(d.Origem) is { } pasta && Arquivos.MesmoCaminho(pasta, saves)
                     && Directory.EnumerateFiles(d.Pasta, "*.zip", SearchOption.AllDirectories).Any()) usados.Add(Path.GetFileName(d.Origem));
@@ -110,8 +109,7 @@ public sealed class Restauracao(Func<bool> jogoAberto)
     /// </summary>
     public static string AbrirComoNovo(string arquivo, string nome, Ajustes ajustes, IProgress<Progresso>? progresso = null, CancellationToken parar = default)
     {
-        Manifesto m;
-        using (var zip = FormatoDaCopia.Abrir(arquivo)) m = FormatoDaCopia.LerManifesto(zip);
+        var m = FormatoDaCopia.LerManifesto(arquivo);
         var saves = Path.GetDirectoryName(Localizar(m, ajustes))!;
         nome = nome.Trim();
         void ExigirNomeLivre() { if (ProblemaNoNome(nome, NomesUsados(saves, ajustes)) is { } p) throw new Falha(p); }
@@ -165,7 +163,7 @@ public sealed class Restauracao(Func<bool> jogoAberto)
     public static List<string> DesfazerPendencias(Ajustes ajustes)
     {
         var devolvidos = new List<string>();
-        foreach (var saves in ajustes.Fontes.SelectMany(f => Arquivos.Expandir(f.Caminho)).Select(s => Arquivos.CaminhoReal(s)).Distinct())
+        foreach (var saves in ajustes.PastasDeMundos(todas: true).Select(s => Arquivos.CaminhoReal(s)).Distinct())
             if (Desfazer(Trabalho(saves)) is { } nome) devolvidos.Add(nome);
         return devolvidos;
     }
@@ -198,27 +196,17 @@ public sealed class Restauracao(Func<bool> jogoAberto)
         var mundo = Path.GetFullPath(m.origem);
         FormatoDaCopia.ValidarNome(Path.GetFileName(mundo));
         var saves = Path.GetDirectoryName(mundo) ?? "";
-        if (!ajustes.Fontes.SelectMany(f => Arquivos.Expandir(f.Caminho)).Any(s => Arquivos.MesmoCaminho(Arquivos.CaminhoReal(s), saves)))
+        if (!ajustes.PastasDeMundos(todas: true).Any(s => Arquivos.MesmoCaminho(Arquivos.CaminhoReal(s), saves)))
             throw new Falha($"A pasta de mundos desta cópia não existe mais ou não está em Ajustes: {saves}");
         if (!Arquivos.MesmoCaminho(Arquivos.CaminhoReal(mundo), mundo))
             throw new Falha($"A pasta do mundo agora é um atalho para outro lugar e não será trocada: {mundo}");
         return mundo;
     }
 
-    static string DestinoQueContem(string arquivo)
-    {
-        var pasta = Path.GetDirectoryName(arquivo)!;
-        if (Path.GetFileName(pasta) == FormatoDaCopia.PastaDasFixadas) pasta = Path.GetDirectoryName(pasta)!;
-        return Path.GetDirectoryName(pasta)!;
-    }
-
     static void ExigirEspaco(string pasta, string arquivo)
     {
-        if (pasta.StartsWith(@"\\")) return;
         using var zip = FormatoDaCopia.Abrir(arquivo);
-        var preciso = FormatoDaCopia.LerItens(zip).Sum(i => i.Tamanho) + (50L << 20);
-        var livre = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(pasta))!).AvailableFreeSpace;
-        if (livre < preciso) throw new Falha($"Falta espaço no disco do jogo: preciso de {Arquivos.Tamanho(preciso)} e há {Arquivos.Tamanho(livre)} livres.");
+        Discos.ExigirEspaco(pasta, FormatoDaCopia.LerItens(zip).Sum(i => i.Tamanho), "no disco do jogo");
     }
 
     // Move no mesmo disco, sem nunca sobrescrever. O antivírus pode segurar a pasta por instantes.

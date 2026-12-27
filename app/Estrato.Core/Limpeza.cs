@@ -44,7 +44,7 @@ public static class Limpeza
     /// <summary>O que passaria a sair se os ajustes mudassem de um para o outro. Só olha, não apaga.</summary>
     public static List<Saida> Prever(Ajustes antes, Ajustes depois, DateTime agora)
     {
-        var ativos = Mundos.Listar(depois).Where(m => !depois.MundosFora.Any(f => Arquivos.MesmoCaminho(f, m.Pasta))).Select(m => m.Pasta).ToList();
+        var ativos = Mundos.Listar(depois).Where(m => !depois.EstaFora(m.Pasta)).Select(m => m.Pasta).ToList();
         var saidas = new List<Saida>();
         foreach (var (deposito, naNuvem) in Depositos(depois))
         {
@@ -64,7 +64,7 @@ public static class Limpeza
     {
         var saidas = new List<Saida>();
         if (ajustes.DiasDeIdade <= 0 || !Directory.Exists(ajustes.Destino)) return saidas;
-        using var trava = Trava.Pegar(Arquivos.CaminhoReal(ajustes.Destino));
+        using var trava = Trava.Pegar(ajustes.Destino);
         foreach (var (deposito, naNuvem) in Depositos(ajustes))
             foreach (var c in Vencidas(deposito.Copias(), ajustes.DiasDeIdade, agora))
                 if (Arquivos.Apagar(c.Arquivo)) saidas.Add(new(Path.GetFileName(deposito.Pasta), c, naNuvem));

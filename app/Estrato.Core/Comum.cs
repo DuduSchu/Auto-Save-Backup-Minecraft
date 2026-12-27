@@ -11,6 +11,12 @@ public enum TipoDeFalha { Geral, Configuracao, EmUso }
 public sealed class Falha(string mensagem, TipoDeFalha tipo = TipoDeFalha.Geral) : Exception(mensagem)
 {
     public TipoDeFalha Tipo { get; } = tipo;
+
+    /// <summary>
+    /// É um problema que acontece no dia a dia (disco desligado, arquivo preso, falta de permissão)?
+    /// A mensagem dele pode ir para a pessoa. Qualquer outro erro é defeito do programa.
+    /// </summary>
+    public static bool Prevista(Exception e) => e is Falha or IOException or UnauthorizedAccessException;
 }
 
 /// <summary>Andamento de uma cópia ou restauração, para a barra de progresso.</summary>

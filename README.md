@@ -85,6 +85,8 @@ dotnet test app/Estrato.Testes                              # roda os testes, s�
 dotnet publish app/Estrato -c Release -r win-x64 -o saida   # cria saida\Estrato.exe
 ```
 
+O mapa do código, com o que cada parte faz e as palavras usadas nele, está em [ARQUITETURA.md](app/ARQUITETURA.md).
+
 Para lançar uma versão, aumente o número em `app/Directory.Build.props`. Quando a mudança chega ao `master`, o GitHub testa e publica o `.exe` sozinho.
 
 A [ferramenta em PowerShell](docs/ferramenta-powershell.md) continua aqui e usa o mesmo formato de cópia.
