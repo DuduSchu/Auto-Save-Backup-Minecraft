@@ -120,7 +120,7 @@ public sealed class Protecao(Ajustes ajustes, TimeProvider? tempo = null)
         if (podeLimpar)
         {
             espera.Recomecar();
-            foreach (var velha in Limpeza.Escolher(deposito.Copias(), Path.GetFileName(final), ajustes.DiasGuardados))
+            if (deposito.PodeLimpar) foreach (var velha in Limpeza.Escolher(deposito.Copias(), Path.GetFileName(final), ajustes.DiasGuardados))
                 if (Arquivos.Apagar(velha.Arquivo) && velha.Data.Date != agora.Date) sairam.Add(velha);   // a do mesmo dia foi só substituída
         }
         var historia = ficha.Momento?.Desde(copias.FirstOrDefault(c => c.Momento is not null)?.Momento)?.Frase ?? "";
@@ -147,7 +147,9 @@ public sealed class Protecao(Ajustes ajustes, TimeProvider? tempo = null)
         else return "";
         if (boa is null) return aviso;
         if (!boa.Fixada) deposito.Fixar(boa, true);
-        if (boa.Nota == "") deposito.Anotar(boa.Nome, nota);
+        if (boa.Nota == "")
+            try { deposito.Anotar(boa.Nome, nota); }
+            catch (Exception e) when (Falha.Prevista(e)) { }   // a cópia já está fixada, e é isso que a protege
         return soVersao ? aviso
             : $"{aviso} Fixei a cópia de {boa.Data:dd/MM 'às' HH:mm}, para você poder voltar a ela.";
     }

@@ -36,7 +36,7 @@ public sealed class Espelho(Ajustes ajustes, TimeProvider? tempo = null)
             progresso?.Report(new(mundo.Nome, "Copiando para a pasta da nuvem", 0, 0));
             extra.Guardar(c.Nome, parcial => File.Copy(c.Arquivo, parcial), progresso, parar, doDisco: false);
             if (c.Fixada) Fixar(extra, c.Nome, true);
-            if (c == ultima && c.Boa)
+            if (c == ultima && c.Boa && principal.PodeLimpar)
                 foreach (var velha in Limpeza.Escolher(Copias(principal, extra), c.Nome, ajustes.DiasNoExtra)) Arquivos.Apagar(velha.Arquivo);
         }
     }

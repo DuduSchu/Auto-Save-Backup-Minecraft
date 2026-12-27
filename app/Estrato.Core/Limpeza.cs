@@ -72,7 +72,7 @@ public static class Limpeza
         if (ajustes.DiasDeIdade <= 0 || !Directory.Exists(ajustes.Destino)) return saidas;
         using var trava = Trava.Pegar(ajustes.Destino);
         foreach (var (deposito, copias, naNuvem) in Depositos(ajustes))
-            foreach (var c in Vencidas(copias, ajustes.DiasDeIdade, agora))
+            if (deposito.PodeLimpar) foreach (var c in Vencidas(copias, ajustes.DiasDeIdade, agora))
                 if (Arquivos.Apagar(c.Arquivo)) saidas.Add(new(Path.GetFileName(deposito.Pasta), c, naNuvem));
         if (saidas.Count > 0) ListaDeCopias.Atualizar(ajustes);
         return saidas;
