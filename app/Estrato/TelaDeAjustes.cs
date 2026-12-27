@@ -113,7 +113,7 @@ public sealed class TelaDeAjustes : UserControl
         var atual = _central.Ajustes.Destino;
         if (await _janela.EscolherPasta("Onde guardar as cópias") is not { } nova || Arquivos.MesmoCaminho(nova, atual)) return;
         if (await _janela.Perguntar("Trocar a pasta das cópias?", $"As próximas cópias vão para {nova}. As que já existem continuam em {atual} e só voltam a aparecer aqui se você escolher aquela pasta de novo.", "Trocar"))
-            await Mudar(x => x.Destino = nova, refazer: true);
+            if (await Mudar(x => x.Destino = nova, refazer: true)) await _janela.OferecerReencontro();
     }
 
     Control BackupEmNuvem(Ajustes a)

@@ -221,6 +221,33 @@ public sealed class JanelaPrincipal : Window
         }) ? Nome() : null;
     }
 
+    /// <summary>
+    /// Se a pasta das cópias tem mundos que não estão no jogo, oferece trazê-los com um clique. Um resumo só, no fim.
+    /// </summary>
+    public async Task OferecerReencontro()
+    {
+        List<Perdido> perdidos = [];
+        var ajustes = _central.Ajustes;
+        if (!await Tentar("Não consegui olhar as cópias", async () => perdidos = await Task.Run(() => Reencontro.Procurar(ajustes)), mesmoOcupado: true)) return;
+        var voltam = perdidos.Where(p => p.Motivo == "").ToList();
+        if (voltam.Count == 0) return;
+        const int Mostrar = 8;
+        var lista = string.Join("\n", voltam.Take(Mostrar).Select(p => $"•  {p.Nome}, como era {NaFrase(p.Melhor!.Data)}"));
+        if (voltam.Count > Mostrar) lista += $"\n•  e mais {voltam.Count - Mostrar}";
+        if (!await Cartao(voltam.Count == 1 ? "Trazer seu mundo de volta?" : "Trazer seus mundos de volta?",
+            $"{(voltam.Count == 1 ? "Este mundo tem cópia e não está" : "Estes mundos têm cópia e não estão")} no jogo:\n\n{lista}\n\nNada que já está no jogo muda. Se preferir, deixe para depois: as cópias continuam guardadas.",
+            "Trazer de volta", "voltar", "Agora não")) return;
+
+        List<Volta> voltas = [];
+        if (!await Tentar("Os mundos não voltaram", async () => voltas = await _central.Reencontrar(), mesmoOcupado: true)) return;
+        var (vieram, fora) = (voltas.Where(v => v.Problema == "").Select(v => v.Nome).ToList(), voltas.Where(v => v.Problema != "").ToList());
+        var texto = vieram.Count == 0 ? "" : $"De volta na pasta do jogo: {string.Join(", ", vieram)}.";
+        if (fora.Count > 0)
+            texto += $"{(texto == "" ? "" : "\n\n")}Não {(fora.Count == 1 ? "voltou" : "voltaram")}, e as cópias continuam guardadas:\n{string.Join("\n", fora.Take(Mostrar).Select(v => $"•  {v.Nome}: {v.Problema}"))}";
+        if (fora.Count > Mostrar) texto += $"\n•  e mais {fora.Count - Mostrar}, que estão no Diário";
+        await Avisar(fora.Count == 0 ? "Pronto, pode jogar" : vieram.Count == 0 ? "Os mundos não voltaram" : "Nem todos os mundos voltaram", texto);
+    }
+
     readonly SemaphoreSlim _umCartao = new(1);   // dois avisos ao mesmo tempo aparecem um depois do outro
 
     async Task<bool> Cartao(string titulo, string texto, string sim, string classe, string? nao, Control? extra = null, Control? foco = null, Action<Button>? preparar = null)

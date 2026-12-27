@@ -543,6 +543,58 @@ public sealed class TestesDaJanela : IDisposable
     }, CancellationToken.None);
 
     [Fact]
+    public Task Reencontro_oferece_uma_vez_e_traz_tudo() => Sessao.Dispatch<bool>(async () =>
+    {
+        var perdido = f.Mundo("Ilha perdida");
+        f.Mundo();
+        f.Copiar();
+        var foto = Fabrica.Foto(perdido);
+        Directory.Delete(perdido, true);
+        var central = Central();
+        var janela = new JanelaPrincipal(central);
+        janela.Show();
+        await Esperar(janela, () => Textos(janela).Contains("Saiu do jogo, cópia guardada"));
+
+        // "Agora não" deixa tudo como está
+        var oferta = janela.OferecerReencontro();
+        await Esperar(janela, () => Textos(janela).Contains("Trazer seu mundo de volta?"));
+        Fotografar(janela, "reencontro");
+        Clicar(Botao(janela, "Agora não"));
+        await oferta;
+        Assert.False(Directory.Exists(perdido));
+
+        oferta = janela.OferecerReencontro();
+        await Esperar(janela, () => Textos(janela).Contains("Trazer seu mundo de volta?"));
+        Clicar(Botao(janela, "Trazer de volta"));
+        await Esperar(janela, () => Textos(janela).Contains("De volta na pasta do jogo: Ilha perdida."));
+        Clicar(Botao(janela, "Entendi"));
+        await oferta;
+        Assert.Equal(foto, Fabrica.Foto(perdido));
+
+        // Nada falta: nenhuma pergunta
+        await janela.OferecerReencontro();
+        Assert.DoesNotContain("Trazer seu mundo de volta?", Textos(janela));
+
+        // Cópias de outro usuário do Windows, com um mundo de mesmo nome aqui: pede outro nome e não troca nada
+        central.Ajustes.Perfil = f.Raiz;
+        File.WriteAllText(Path.Combine(f.Destino, "Ilha perdida", "origem.json"), System.Text.Json.JsonSerializer.Serialize(
+            new { origem = @"C:\Users\Estrato Antigo\jogo\saves\Ilha perdida", antigas = new[] { perdido } }));
+        await janela.Atualizar();
+        var linha = janela.GetVisualDescendants().OfType<RadioButton>().First(b => b.Tag as string == @"C:\Users\Estrato Antigo\jogo\saves\Ilha perdida");
+        linha.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Esperar(janela, () => janela.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Trazer o mundo de volta"));
+        Clicar(Botao(janela, "Trazer o mundo de volta"));
+        await Esperar(janela, () => Textos(janela).Contains("Que nome dar ao novo mundo?"));
+        Fotografar(janela, "reencontro-ocupado");
+        Clicar(Botao(janela, "Criar mundo"));
+        await Esperar(janela, () => Textos(janela).Contains("Mundo criado"));
+        Assert.Equal(foto, Fabrica.Foto(perdido));
+        Assert.Contains(central.Ajustes.MundosFora, m => m.StartsWith(perdido + " (cópia de"));
+        janela.Close();
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
     public Task Abrir_como_outro_mundo_pede_o_nome() => Sessao.Dispatch<bool>(async () =>
     {
         f.Mundo();

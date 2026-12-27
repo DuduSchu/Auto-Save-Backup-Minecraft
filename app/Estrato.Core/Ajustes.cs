@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Estrato.Core;
@@ -30,6 +31,9 @@ public sealed class Ajustes
     public bool CopiaAutomatica { get; set; } = true;
     public List<string> MundosFora { get; set; } = [];  // pastas que a pessoa tirou da proteção
 
+    /// <summary>A pasta do usuário do Windows (C:\Users\nome). Não é uma escolha nem vai para o arquivo; só os testes trocam.</summary>
+    [JsonIgnore] public string Perfil { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
     // São métodos, e não propriedades, para não irem parar no ajustes.json
 
     /// <summary>A pessoa tirou este mundo da cópia automática?</summary>
@@ -45,7 +49,12 @@ public sealed class Ajustes
     /// <summary>Onde há cópias: a pasta principal e, se escolhida, a da nuvem.</summary>
     public IEnumerable<string> Destinos() => new[] { Destino, DestinoExtra }.Where(d => d != "");
 
-    public Ajustes Clonar() => JsonSerializer.Deserialize<Ajustes>(JsonSerializer.Serialize(this))!;
+    public Ajustes Clonar()
+    {
+        var copia = JsonSerializer.Deserialize<Ajustes>(JsonSerializer.Serialize(this))!;
+        copia.Perfil = Perfil;
+        return copia;
+    }
 
     /// <summary>Lê os ajustes. Arquivo ilegível é guardado à parte, nunca sobrescrito em silêncio.</summary>
     public static Ajustes Ler(string arquivo)

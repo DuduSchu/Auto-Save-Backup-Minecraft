@@ -28,9 +28,11 @@ public sealed class Restauracao(Func<bool> jogoAberto)
     public string? Restaurar(string arquivo, Ajustes ajustes, IProgress<Progresso>? progresso = null, CancellationToken parar = default)
     {
         var m = FormatoDaCopia.LerManifesto(arquivo);
-        var mundo = Localizar(m, ajustes);
+        var lugar = Localizar(arquivo, m, ajustes);
+        var mundo = lugar.Mundo;
         ExigirFechado(mundo);
         using var trava = Trava.Pegar(Deposito.DestinoDe(arquivo));
+        ExigirLugarLivre();
         var trabalho = Trabalho(Path.GetDirectoryName(mundo)!);
         Directory.CreateDirectory(trabalho);
         Desfazer(trabalho);
@@ -48,6 +50,14 @@ public sealed class Restauracao(Func<bool> jogoAberto)
             // 2. Confere de novo, porque o jogo pode ter sido aberto nesse meio-tempo
             ExigirFechado(mundo);
             parar.ThrowIfCancellationRequested();
+            if (lugar.CriarPasta) Directory.CreateDirectory(lugar.Saves);
+            if (lugar.Realocado)
+            {
+                ExigirLugarLivre();
+                // Adota antes de mover: se faltar luz entre os dois, o mundo só continua fora do jogo, pronto para voltar.
+                // Na ordem contrária, a cópia seguinte criaria uma segunda pasta para o mesmo mundo.
+                DonoDaCopia(arquivo, m)?.Adotar(mundo);
+            }
             // 3. Anota a troca antes de começar
             Arquivos.GravarSeguro(Path.Combine(trabalho, Diario), JsonSerializer.Serialize(new Troca(mundo, guardado, preparo), Arquivos.Json));
             // 4. Troca: guarda o mundo atual e coloca a cópia no lugar
@@ -68,7 +78,18 @@ public sealed class Restauracao(Func<bool> jogoAberto)
                 if (Directory.Exists(preparo)) Directory.Delete(preparo, true);   // veio da cópia, que continua intacta
             }
         }
+
+        // Fora do endereço de origem, o que estiver no lugar é outro mundo: nunca troca um pelo outro
+        void ExigirLugarLivre()
+        {
+            if (Reencontro.Ocupado(lugar, Deposito.DestinoDe(arquivo)))
+                throw new Falha($"Já existe outro mundo com o nome {Path.GetFileName(mundo)} aqui, e ele não será trocado. Use Abrir como outro mundo.");
+        }
     }
+
+    /// <summary>A pasta de mundos onde um mundo separado, feito desta cópia, é criado.</summary>
+    public static string PastaDosMundos(string arquivo, Ajustes ajustes) =>
+        Localizar(arquivo, FormatoDaCopia.LerManifesto(arquivo), ajustes, deOutraConta: true).Saves;
 
     public const int MaximoDoNome = 100;
 
@@ -112,8 +133,7 @@ public sealed class Restauracao(Func<bool> jogoAberto)
     /// </summary>
     public static string AbrirComoNovo(string arquivo, string nome, Ajustes ajustes, IProgress<Progresso>? progresso = null, CancellationToken parar = default)
     {
-        var m = FormatoDaCopia.LerManifesto(arquivo);
-        var saves = Path.GetDirectoryName(Localizar(m, ajustes))!;
+        var saves = PastaDosMundos(arquivo, ajustes);
         nome = nome.Trim();
         void ExigirNomeLivre() { if (ProblemaNoNome(nome, NomesUsados(saves, ajustes)) is { } p) throw new Falha(p); }
         ExigirNomeLivre();
@@ -126,6 +146,7 @@ public sealed class Restauracao(Func<bool> jogoAberto)
             FormatoDaCopia.Conferir(arquivo, progresso, parar, preparo);
             Mundos.MudarTitulo(preparo, nome);
             ExigirNomeLivre();   // outro mundo pode ter aparecido durante a extração
+            Directory.CreateDirectory(saves);   // em um Windows recém-formatado, a do launcher oficial pode faltar
             Mover(preparo, Path.Combine(saves, nome));
             return nome;
         }
@@ -135,7 +156,8 @@ public sealed class Restauracao(Func<bool> jogoAberto)
     /// <summary>O mundo que a última restauração tirou do lugar, se ainda estiver guardado.</summary>
     public static (string Pasta, DateTime Quando)? UltimoGuardado(string mundo)
     {
-        var trabalho = Trabalho(Path.GetDirectoryName(mundo)!);
+        if (Path.GetDirectoryName(mundo.TrimEnd('\\', '/')) is not { Length: > 0 } saves || Path.GetDirectoryName(saves.TrimEnd('\\', '/')) is null) return null;
+        var trabalho = Trabalho(saves);
         if (!Directory.Exists(trabalho)) return null;
         var prefixo = Path.GetFileName(mundo) + "_antes_";
         return Directory.GetDirectories(trabalho).Select(p => (Pasta: p, Nome: Path.GetFileName(p)))
@@ -208,17 +230,18 @@ public sealed class Restauracao(Func<bool> jogoAberto)
     }
 
     // Só aceita gravar dentro de uma pasta de mundos conhecida. Vale também para fontes desligadas.
-    static string Localizar(Manifesto m, Ajustes ajustes)
+    // Quem sabe o endereço é o depósito, que acompanha o mundo quando ele muda de lugar. Se a cópia veio de outro
+    // mundo e alguém a colocou nesta pasta, vale o endereço gravado nela.
+    internal static Reencontro.Lugar Localizar(string arquivo, Manifesto m, Ajustes ajustes, bool deOutraConta = false)
     {
-        var mundo = Path.GetFullPath(m.origem);
-        FormatoDaCopia.ValidarNome(Path.GetFileName(mundo));
-        var saves = Path.GetDirectoryName(mundo) ?? "";
-        if (!ajustes.PastasDeMundos(todas: true).Any(s => Arquivos.MesmoCaminho(Arquivos.CaminhoReal(s), saves)))
-            throw new Falha($"A pasta de mundos desta cópia não existe mais ou não está em Ajustes: {saves}");
-        if (!Arquivos.MesmoCaminho(Arquivos.CaminhoReal(mundo), mundo))
-            throw new Falha($"A pasta do mundo agora é um atalho para outro lugar e não será trocada: {mundo}");
-        return mundo;
+        var lugar = Reencontro.Localizar(DonoDaCopia(arquivo, m)?.Origem ?? m.origem, ajustes, deOutraConta);
+        if (!Arquivos.MesmoCaminho(Arquivos.CaminhoReal(lugar.Mundo), lugar.Mundo))
+            throw new Falha($"A pasta do mundo agora é um atalho para outro lugar e não será trocada: {lugar.Mundo}");
+        return lugar;
     }
+
+    static Deposito? DonoDaCopia(string arquivo, Manifesto m) =>
+        Deposito.DoArquivo(arquivo) is { } d && d.Antigas.Append(d.Origem).Any(o => Arquivos.MesmoCaminho(o, m.origem)) ? d : null;
 
     static void ExigirEspaco(string pasta, string arquivo)
     {
