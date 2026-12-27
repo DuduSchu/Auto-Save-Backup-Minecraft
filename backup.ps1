@@ -277,9 +277,37 @@ function Get-MotivoParaPular([string]$Pasta, $Inventario, [string]$Motivo, $Regr
     return $texto
 }
 
+# O Estrato guarda cópias nesta pasta? Então é ele quem apaga as antigas: o limite dele pode ser maior que o do
+# config.ini, e só ele sabe quais cópias estragaram depois de prontas.
+function Test-EstratoCuida([string]$Pasta) {
+    if (-not $env:LOCALAPPDATA) { return $false }
+    $arquivo = [IO.Path]::Combine($env:LOCALAPPDATA, 'Estrato', 'ajustes.json')
+    if (-not [IO.File]::Exists($arquivo)) { return $false }
+    try {
+        $ajustes = [IO.File]::ReadAllText($arquivo) | ConvertFrom-Json
+        if ($null -eq $ajustes.Destino) { return $true }   # não deu para entender: na dúvida, não apaga
+        # Removido do Windows: a cópia automática fica desligada e o programa não está mais lá
+        $programa = [IO.Path]::Combine($env:LOCALAPPDATA, 'Programs', 'Estrato', 'Estrato.exe')
+        if (-not $ajustes.CopiaAutomatica -and -not [IO.File]::Exists($programa)) { return $false }
+        $barra = [string][IO.Path]::DirectorySeparatorChar
+        $aqui = (Resolve-CaminhoReal $Pasta).TrimEnd('\', '/') + $barra
+        foreach ($destino in $ajustes.Destino, $ajustes.DestinoExtra) {
+            if (-not $destino) { continue }
+            $dele = (Resolve-CaminhoReal $destino).TrimEnd('\', '/') + $barra
+            if ($aqui.StartsWith($dele, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        }
+        return $false
+    }
+    catch { return $true }   # na dúvida, não apaga
+}
+
 # Guarda uma cópia boa por dia (a mais nova) dos N dias mais recentes e apaga as outras.
 # Só dias com cópia contam. Cópias suspeitas não contam, para não empurrar as boas para fora.
 function Remove-CopiasAntigas([string]$Pasta, [string]$Nova, [int]$Guardar) {
+    if (Test-EstratoCuida $Pasta) {
+        Write-Host '  Não apaguei cópias antigas: quem cuida disso nesta pasta é o Estrato.'
+        return
+    }
     $copias = @(Get-Copias $Pasta)
     if ($copias[0] -ne $Nova) {
         Write-Host '  Aviso: há cópia com data futura (o relógio mudou?). Não apaguei nenhuma antiga.'

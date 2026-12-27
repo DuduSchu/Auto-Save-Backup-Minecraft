@@ -41,7 +41,7 @@ public sealed class SinalDaBandeja(Central central, Action<bool, string> mostrar
                 _itens = Acervo.Listar(ajustes);
             }
             _panorama = _itens is null ? Panorama.SemResposta
-                : Panorama.De(ajustes, _itens, ligado, central.Vigia?.Estado ?? Estado.Vigiando, central.FalhasDaCopia, central.NuvemFalhando, _panorama);
+                : Panorama.De(ajustes, _itens, ligado, central.Vigia?.Estado ?? Estado.Vigiando, central.Avisos.Falhas, central.Avisos.NuvemFalhando, _panorama);
         }
         catch (Exception) { (_itens, _panorama) = (null, Panorama.SemResposta); }
         Mostrar(!_panorama.TudoGuardado, Texto(_panorama));

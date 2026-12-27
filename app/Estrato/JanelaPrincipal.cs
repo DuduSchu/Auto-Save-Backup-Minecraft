@@ -156,13 +156,14 @@ public sealed class JanelaPrincipal : Window
     {
         var antiga = _tela.Content as TelaDoMundo;
         _tela.Content = antiga?.Pasta == item.Pasta
-            ? new TelaDoMundo(_central, this, item, antiga.Lembrar, antiga.Marcado) : new TelaDoMundo(_central, this, item, null);
+            ? new TelaDoMundo(_central, this, item, antiga.Entregar()) : new TelaDoMundo(_central, this, item);
     }
 
     static (string, IBrush) Situacao(ItemDaLista i) => i.Protecao switch
     {
-        Protecoes.Protegido when i.Copias[0].Estragada != "" => ("A última cópia estragou", Perigo),
-        Protecoes.Protegido => ($"Cópia de {DiaEHora(i.Copias[0].Data)}", i.Copias[0].Boa ? Apagado : Ouro),
+        Protecoes.Protegido when i.Copias[0].Condicao == Condicao.Ilegivel => ("A última cópia não pôde ser lida", Perigo),
+        Protecoes.Protegido when i.Copias[0].Condicao == Condicao.Estragada => ("A última cópia estragou", Perigo),
+        Protecoes.Protegido => ($"Cópia de {DiaEHora(i.Copias[0].Data)}", CorDa(i.Copias[0]) ?? Apagado),
         Protecoes.SemCopia => ("Ainda sem cópia", Ouro),
         Protecoes.SemDisco => ("Disco das cópias desligado", Ouro),
         Protecoes.Quebrado => ("O arquivo principal sumiu", Perigo),
@@ -237,7 +238,7 @@ public sealed class JanelaPrincipal : Window
         if (voltam.Count == 0) return;
         const int Mostrar = 8;
         var lista = string.Join("\n", voltam.Take(Mostrar).Select(p => $"•  {p.Nome}, como era {NaFrase(p.Melhor!.Data)}"
-            + (p.Preterida is { } n ? $". Há uma cópia mais nova, de {DiaEHora(n.Data)}, mas {(n.Problema == "" && n.Estragada == "" ? "suspeita" : "com problema")}. Ela continua na tela do mundo" : "")));
+            + (p.Preterida is { } n ? $". Há uma cópia mais nova, de {DiaEHora(n.Data)}, mas {(n.Suspeita ? "suspeita" : "com problema")}. Ela continua na tela do mundo" : "")));
         if (voltam.Count > Mostrar) lista += $"\n•  e mais {voltam.Count - Mostrar}";
         if (!await Cartao(voltam.Count == 1 ? "Trazer seu mundo de volta?" : "Trazer seus mundos de volta?",
             $"{(voltam.Count == 1 ? "Este mundo tem cópia e não está" : "Estes mundos têm cópia e não estão")} no jogo:\n\n{lista}\n\nNada que já está no jogo muda. Se preferir, deixe para depois: as cópias continuam guardadas.",

@@ -47,7 +47,7 @@ Só mexa se quiser mudar algo. Abra o `config.ini` no Bloco de Notas, ajuste, sa
 - **O 1 MB mede o que mudou por dentro dos arquivos**, porque o Minecraft pode regravar um arquivo sem mudar o tamanho dele.
 - **`fazer-backup.bat` ignora os mínimos:** copia sempre que algo mudou.
 
-**Atenção:** ao passar do limite, o programa apaga as cópias mais antigas que ele mesmo fez. Use uma pasta só para ele, separada das cópias feitas à mão.
+**Atenção:** ao passar do limite, o programa apaga as cópias mais antigas que ele mesmo fez. Use uma pasta só para ele, separada das cópias feitas à mão. Em um PC onde o Estrato já foi configurado, ele não apaga nada: quem cuida das cópias antigas é o Estrato.
 
 **Modpacks do CurseForge (opcional):** ficam de fora, porque podem ser muito pesados. Para incluí-los, apague o `;` da linha `; %USERPROFILE%\curseforge...` e mantenha os espaços do começo. Desativar de novo não apaga as cópias já feitas, mas só dá para restaurá-las com a linha ativa.
 

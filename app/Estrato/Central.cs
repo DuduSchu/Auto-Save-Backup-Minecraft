@@ -7,38 +7,59 @@ public sealed class Central
 {
     readonly string _dados;
     readonly SemaphoreSlim _umaPorVez = new(1);
-    readonly Lock _dosAjustes = new();
-    Ajustes _ajustes;
+    readonly Lock _gravando = new();   // só quem muda os ajustes espera; ler nunca espera pelo disco
+    volatile Ajustes _ajustes;
     CancellationTokenSource? _parar;
 
     public Diario Diario { get; }
+    public Avisos Avisos { get; }
     public Vigia? Vigia { get; private set; }
     public ISonda Sonda { get; init; } = new SondaDoWindows();
-    public Ajustes Ajustes { get { lock (_dosAjustes) return _ajustes; } }
+    /// <summary>Os ajustes que valem agora. Não altere este objeto: use <see cref="Mudar"/>.</summary>
+    public Ajustes Ajustes => _ajustes;
     public bool Ocupado => _umaPorVez.CurrentCount == 0;
     public string Dados => _dados;
 
     public event Action? Mudou;                          // a lista de mundos ou os ajustes mudaram
     public event Action<Progresso?>? Andou;              // nada = terminou
-    public event Action<string, string, bool>? Avisou;   // título, texto, é importante?
-    public event Action<string>? Resolveu;               // o aviso com este título não vale mais
 
     public Central(string dados)
     {
         _dados = dados;
         Diario = new Diario(Path.Combine(dados, "diario.log"));
+        Avisos = new Avisos(Diario);
         _ajustes = Ajustes.Ler(Path.Combine(dados, "ajustes.json"));
         if (_ajustes.Configurado) Launchers.Completar(_ajustes);
     }
 
+    /// <summary>
+    /// O caminho para mudar um ajuste: altera uma cópia do que vale agora, grava e só então passa a valer.
+    /// Uma mudança por vez, para duas ao mesmo tempo não se desfazerem. Se algo falhar, nada muda.
+    /// </summary>
+    public void Mudar(Action<Ajustes> mudar, bool validar = false)
+    {
+        lock (_gravando)
+        {
+            var novos = _ajustes.Clonar();
+            mudar(novos);
+            if (validar) novos.Validar();
+            Trocar(novos);
+        }
+        Avisos.Conferir(Ajustes);
+        Mudou?.Invoke();
+    }
+
+    /// <summary>Troca todos os ajustes de uma vez. É para a primeira abertura, quando ainda não há nenhum.</summary>
     public void Salvar(Ajustes novos)
     {
-        lock (_dosAjustes)
-        {
-            novos.Gravar(Path.Combine(_dados, "ajustes.json"));
-            _ajustes = novos;
-        }
+        lock (_gravando) Trocar(novos);
         Mudou?.Invoke();
+    }
+
+    void Trocar(Ajustes novos)
+    {
+        novos.Gravar(Path.Combine(_dados, "ajustes.json"));
+        _ajustes = novos;
     }
 
     /// <summary>Começa a vigia. Roda até o programa fechar; só age quando a cópia automática está ligada.</summary>
@@ -50,18 +71,18 @@ public sealed class Central
             foreach (var nome in Restauracao.DesfazerPendencias(Ajustes))
             {
                 Diario.Anotar(Diario.Tipo.Aviso, $"Uma restauração parou no meio. Recoloquei o mundo {nome} como estava antes dela.");
-                Avisou?.Invoke("Mundo recolocado", $"A restauração de {nome} parou no meio. O mundo voltou a ser o de antes.", true);
+                Avisos.Avisar("Mundo recolocado", $"A restauração de {nome} parou no meio. O mundo voltou a ser o de antes.");
             }
         }
         catch (Exception e) when (Falha.Prevista(e))
         {
             Diario.Anotar(Diario.Tipo.Erro, e.Message);
-            Avisou?.Invoke("Restauração interrompida", e.Message, true);
+            Avisos.Avisar("Restauração interrompida", e.Message);
         }
 
         Vigia = new Vigia(Sonda, () => Ajustes, (motivo, minutos, sessao) => Copiar(motivo, minutos, sessao, null).GetAwaiter().GetResult(), _dados);
         Vigia.Avisou += t => Diario.Anotar(Diario.Tipo.Info, t);
-        Vigia.Falhou += t => { Diario.Anotar(Diario.Tipo.Erro, t); AvisarFalha("", t); };
+        Vigia.Falhou += t => { Diario.Anotar(Diario.Tipo.Erro, t); Avisos.Falhou("", t); };
         new Thread(() =>
         {
             try { Restauracao.LimparPreparos(Ajustes); }
@@ -87,18 +108,10 @@ public sealed class Central
             var dia = a.Copia.Data.ToString("dd/MM/yyyy 'às' HH:mm");
             if (a.Exame.Saude == Saude.Integra) Diario.Anotar(Diario.Tipo.Info, $"{a.Mundo}: na ronda, reli a cópia de {dia} e ela está íntegra.");
             else if (a.Exame.Saude == Saude.SemResposta) { Diario.Anotar(Diario.Tipo.Aviso, $"{a.Mundo}: a ronda não conseguiu ler a cópia de {dia} e tenta de novo depois. {a.Exame.Problema}"); return; }
-            else if (a.Novidade) AvisarEstrago(a.Mundo, a.Copia, a.Exame.Problema, a.OutraBoa, a.NoJogo);
+            else if (a.Novidade) Avisos.Estragou(a.Mundo, a.Copia, a.Exame.Problema, a.OutraBoa, a.NoJogo);
             Mudou?.Invoke();
         }
         catch (Exception e) { Diario.Anotar(Diario.Tipo.Erro, $"A ronda das cópias parou e tenta de novo depois. {e.Message}"); }   // nunca derruba o programa
-    }
-
-    void AvisarEstrago(string mundo, Copia copia, string problema, Copia? outra, bool noJogo)
-    {
-        var texto = $"A cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} estragou, e o disco das cópias pode estar com defeito. "
-            + (outra is null ? "Não há outra cópia boa deste mundo. " + (noJogo ? "Abra o Estrato e clique em Copiar agora." : "Não a exclua, porque o mundo não está mais no jogo.") : $"A de {outra.Data:dd/MM/yyyy 'às' HH:mm} continua valendo.");
-        Diario.Anotar(Diario.Tipo.Erro, $"{mundo}: {texto} {problema}");
-        Avisou?.Invoke(mundo, texto, true);
     }
 
     long _proximaLimpeza;
@@ -135,8 +148,8 @@ public sealed class Central
             _parar = null;
             // Copiar um mundo grande usa centenas de MB, e o programa fica aberto o dia todo: devolve ao Windows
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive);
+            Andou?.Invoke(null);   // antes de dar a vez: senão apagaria o andamento de quem vem depois
             _umaPorVez.Release();
-            Andou?.Invoke(null);
             if (avisar) Mudou?.Invoke();
         }
     }
@@ -161,101 +174,15 @@ public sealed class Central
         try
         {
             var resultados = new Protecao(Ajustes).Copiar(motivo, minutos, sessao, soEste, progresso, parar);
-            Resolver("");
-            foreach (var r in resultados) Contar(r, motivo);
-            ContarDaNuvem(resultados, motivo);
-            if (soEste is null) ProcurarQuebrados();
+            Avisos.Terminou(resultados, motivo, completa: soEste is null, Ajustes);
             return resultados;
         }
         catch (Exception e) when (Falha.Prevista(e))
         {
-            Diario.Anotar(Diario.Tipo.Erro, $"A cópia não foi feita. {e.Message}");
-            if (motivo != Motivo.Manual && e is not Falha { Tipo: TipoDeFalha.EmUso }) AvisarFalha("", e.Message);
+            Avisos.NaoTerminou(e, motivo);
             throw;
         }
     });
-
-    const string SemCopia = "A cópia não foi feita", SemNuvem = "A nuvem ficou sem a cópia";
-
-    // As falhas já avisadas, por mundo ("" = a cópia inteira). Cada uma avisa uma vez, até aquele mundo ficar em dia.
-    readonly Dictionary<string, string> _falhas = new(StringComparer.OrdinalIgnoreCase);
-
-    void AvisarFalha(string onde, string texto)
-    {
-        var igual = string.Concat(texto.Where(c => !char.IsDigit(c)));   // o espaço livre muda a cada tentativa, mas a falha é a mesma
-        lock (_falhas)
-        {
-            if (_falhas.GetValueOrDefault(onde) == igual) return;
-            _falhas[onde] = igual;
-        }
-        Avisou?.Invoke(SemCopia, texto, true);
-    }
-
-    void Resolver(string onde)
-    {
-        lock (_falhas) if (!_falhas.Remove(onde) || _falhas.Count > 0) return;
-        Resolveu?.Invoke(SemCopia);
-    }
-
-    /// <summary>Os mundos em que a última cópia falhou, pela pasta; "" = a cópia inteira.</summary>
-    public List<string> FalhasDaCopia { get { lock (_falhas) return [.. _falhas.Keys]; } }
-    public bool NuvemFalhando => Volatile.Read(ref _nuvemFalhou) >= 2;
-
-    int _nuvemFalhou;   // quantas vezes seguidas
-    // A cópia fora do computador pode parar sem ninguém notar. Avisa na segunda falha seguida, porque ao ligar o PC
-    // o aplicativo da nuvem demora a abrir, e a vigia tenta de novo um minuto depois. Na cópia manual, quem pediu já vê a resposta.
-    void ContarDaNuvem(List<Resultado> resultados, Motivo motivo)
-    {
-        if (resultados.FirstOrDefault(r => r.FalhaExtra != "") is { } falha)
-        {
-            if (motivo != Motivo.Manual && ++_nuvemFalhou == 2)
-                Avisou?.Invoke(SemNuvem, $"{falha.Mundo.Nome} está guardado no computador, mas não na nuvem. {falha.FalhaExtra}", true);
-        }
-        else if (resultados.Any(r => r.Situacao != Situacao.Falhou))
-        {
-            _nuvemFalhou = 0;
-            Resolveu?.Invoke(SemNuvem);
-        }
-    }
-
-    readonly HashSet<string> _quebrados = new(StringComparer.OrdinalIgnoreCase);
-    void ProcurarQuebrados()
-    {
-        try
-        {
-            var agora = Acervo.Quebrados(Ajustes);
-            _quebrados.IntersectWith(agora);
-            foreach (var nome in agora.Where(_quebrados.Add).Select(p => Path.GetFileName(p)))
-            {
-                var texto = "O arquivo principal deste mundo (level.dat) sumiu, e o Minecraft não o mostra mais. Abra o Estrato e volte para uma cópia.";
-                Diario.Anotar(Diario.Tipo.Aviso, $"{nome}: {texto}");
-                Avisou?.Invoke(nome, texto, true);
-            }
-        }
-        // As cópias já foram feitas; procura de novo na próxima vez
-        catch (Exception e) when (Falha.Prevista(e)) { Diario.Anotar(Diario.Tipo.Erro, $"Não consegui verificar se algum mundo perdeu o arquivo principal. {e.Message}"); }
-    }
-
-    void Contar(Resultado r, Motivo motivo)
-    {
-        var nome = r.Mundo.Nome;
-        if (r.Situacao != Situacao.Falhou) Resolver(r.Mundo.Pasta);
-        switch (r.Situacao)
-        {
-            case Situacao.Copiou:
-                Diario.Anotar(r.Aviso == "" ? Diario.Tipo.Copia : Diario.Tipo.Aviso, $"{nome}: {r.Texto}{(r.Aviso == "" ? "" : " " + r.Aviso)}");
-                if (r.Aviso != "") Avisou?.Invoke(nome, r.Aviso, true);
-                else if (motivo != Motivo.Manual) Avisou?.Invoke("Nova camada guardada", $"{nome}. {r.Texto}", false);
-                break;
-            case Situacao.Pulou: Diario.Anotar(Diario.Tipo.Info, $"{nome}: sem cópia nova. {r.Texto} Conta para a próxima."); break;
-            case Situacao.Falhou:
-                Diario.Anotar(Diario.Tipo.Erro, $"{nome}: a cópia não foi feita. {r.Texto}");
-                if (motivo != Motivo.Manual && !r.EmUso) AvisarFalha(r.Mundo.Pasta, $"{nome}: {r.Texto}");
-                break;
-        }
-        foreach (var c in r.Sairam) Diario.Anotar(Diario.Tipo.Info, $"{nome}: apaguei a cópia de {c.Data:dd/MM/yyyy 'às' HH:mm}, que passou do limite de dias.");
-        if (r.FalhaExtra != "") Diario.Anotar(Diario.Tipo.Erro, $"{nome}: está guardado no computador, mas não na nuvem. {r.FalhaExtra}");
-    }
 
     public Task<string?> Restaurar(Copia copia, string mundo) => Sozinho((progresso, parar) =>
     {
@@ -285,9 +212,8 @@ public sealed class Central
     {
         var nome = Restauracao.AbrirComoNovo(copia.Arquivo, escolhido, Ajustes, progresso, parar);
         // Um mundo tirado de uma cópia não precisa ser copiado de novo
-        var novos = Ajustes.Clonar();
-        novos.TirarDaProtecao(Path.Combine(Restauracao.PastaDosMundos(copia.Arquivo, novos), nome));
-        Salvar(novos);
+        var pasta = Path.Combine(Restauracao.PastaDosMundos(copia.Arquivo, Ajustes), nome);
+        Mudar(a => a.TirarDaProtecao(pasta));
         Diario.Anotar(Diario.Tipo.Copia, $"Criei o mundo {nome} a partir da cópia.");
         return nome;
     });

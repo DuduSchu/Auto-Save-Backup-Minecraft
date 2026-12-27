@@ -39,7 +39,7 @@ Pronto. Depois disso, pode apagar o arquivo baixado: o programa se instala na su
 | **Ícone que mostra a situação** | Ao lado do relógio, ele fica cobre com tudo guardado e dourado, com um "!", quando falta algo. Passe o mouse para saber o quê. |
 | **Fixa e anota** | Uma cópia fixada nunca sai na limpeza. A nota ajuda a lembrar: "antes de mexer na redstone". |
 | **Exclui a pedido** | O botão **Excluir** manda uma cópia para a Lixeira do Windows, depois de confirmar. |
-| **Backup em nuvem** | Leva a cópia mais nova também para a pasta do Google Drive, OneDrive, Dropbox ou iCloud Drive, ou para outra que você escolher (opcional). |
+| **Backup em nuvem** | Leva a cópia mais nova, e as fixadas que ainda não foram, também para a pasta do Google Drive, OneDrive, Dropbox ou iCloud Drive, ou para outra que você escolher (opcional). |
 
 ### Quando uma cópia é feita e quanto tempo fica
 
@@ -71,7 +71,7 @@ Cada mundo tem uma pasta com o nome dele, e cada cópia é um arquivo `.zip` ali
 
 ## Cuidados
 
-- **A limpeza automática não usa a Lixeira.** Para garantir uma cópia, clique em **Fixar**. Na nuvem, a fixação não vale: lá, a cópia segue os limites.
+- **A limpeza automática não usa a Lixeira.** Para garantir uma cópia, clique em **Fixar**. A cópia fixada também fica na nuvem, se já tiver sido enviada para lá, e ocupa espaço até você soltá-la.
 - **Guarde as cópias em outro disco.** O Estrato já sugere um, se houver, e avisa quando as duas coisas estão no mesmo.
 - **Depois de voltar no tempo**, o mundo trocado fica em `restauracao_de_saves`, ao lado da pasta `saves`, e ocupa espaço até você apagar.
 - **Versão nova:** os testes usam mundos fictícios. Mantenha uma cópia manual até confirmar com o seu jogo.

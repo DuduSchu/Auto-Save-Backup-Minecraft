@@ -9,11 +9,12 @@ public static class ListaDeCopias
     public static void Atualizar(Ajustes ajustes)
     {
         foreach (var destino in ajustes.Destinos().Where(Directory.Exists))
-            try { Gravar(destino); }
+            try { Gravar(destino, destino == ajustes.Destino ? [] : Deposito.Listar(ajustes.Destino)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    static void Gravar(string destino)
+    // principais = os depósitos do computador, para não abrir na nuvem o que já se conhece por eles
+    static void Gravar(string destino, List<Deposito> principais)
     {
         var texto = new StringBuilder("CÓPIAS DO MINECRAFT, da mais nova para a mais antiga\r\n")
             .Append("Cada cópia é um arquivo .zip, dentro da pasta com o nome do mundo.\r\n")
@@ -21,9 +22,9 @@ public static class ListaDeCopias
         foreach (var d in Deposito.Listar(destino))
         {
             texto.Append($"\r\nMundo: {Path.GetFileName(d.Pasta)}\r\n");
-            foreach (var c in d.Copias())
+            foreach (var c in d.Copias(Deposito.Do(principais, d.Origem)?.Copias()))
                 texto.Append($"  {c.Data:dd/MM/yyyy 'às' HH:mm:ss}   {c.Tamanho / 1048576.0,9:N1} MB   {(c.Fixada ? FormatoDaCopia.PastaDasFixadas + "\\" : "")}{c.Nome}")
-                    .Append(c.Problema != "" ? "   [COM PROBLEMA: não pôde ser lida]" : c.Estragada != "" ? "   [ESTRAGADA: prefira outra]" : c.Manifesto.suspeita ? "   [SUSPEITA: prefira outra]" : "")
+                    .Append(c.Condicao switch { Condicao.Ilegivel => "   [COM PROBLEMA: não pôde ser lida]", Condicao.Estragada => "   [ESTRAGADA: prefira outra]", Condicao.Boa => "", _ => "   [SUSPEITA: prefira outra]" })
                     .Append(c.Nota != "" ? $"   ({c.Nota})" : "").Append("\r\n");
         }
         var arquivo = Path.Combine(destino, "LISTA DE COPIAS.txt");

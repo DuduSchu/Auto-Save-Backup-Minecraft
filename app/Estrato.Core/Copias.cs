@@ -1,8 +1,14 @@
 using System.Collections.Concurrent;
 using System.IO.Compression;
-using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Estrato.Core;
+
+/// <summary>
+/// Como está uma cópia, da pior para a melhor. Ilegivel = nem abriu. Estragada = abriu, mas a conferência achou um estrago.
+/// Danificada = guarda um mundo que já tinha dano. Interrompida = suspeita só por precaução, depois de uma queda de luz.
+/// </summary>
+public enum Condicao { Ilegivel, Estragada, Danificada, Interrompida, Boa }
 
 /// <summary>Uma cópia pronta no disco. Nome do arquivo: ano-mês-dia_hora-minuto-segundo.zip.</summary>
 public sealed record Copia
@@ -18,7 +24,22 @@ public sealed record Copia
     public string Estragada { get; init; } = "";     // preenchido se essa releitura achou um estrago
     public Momento? Momento { get; init; }           // até onde a pessoa tinha chegado; nada se o mundo não tem estatísticas
     public string Nome => Path.GetFileName(Arquivo);
-    public bool Boa => Problema == "" && Estragada == "" && !Manifesto.suspeita;
+
+    /// <summary>A única conta de como a cópia está. Telas, lista e ícone partem dela.</summary>
+    public Condicao Condicao => Problema != "" ? Condicao.Ilegivel : Estragada != "" ? Condicao.Estragada : !Manifesto.suspeita ? Condicao.Boa
+        // Cópias da 1.5.0 ou da ferramenta antiga não dizem por que são suspeitas: vale o motivo da cópia
+        : (Manifesto.suspeita_por == "" ? Manifesto.motivo == "inicializacao" : Manifesto.suspeita_por == Manifesto.PorInterrupcao) ? Condicao.Interrompida : Condicao.Danificada;
+    public bool Boa => Condicao == Condicao.Boa;
+    public bool Suspeita => Condicao is Condicao.Danificada or Condicao.Interrompida;
+    /// <summary>Abre e não está estragada. Pode ser suspeita.</summary>
+    public bool Legivel => Condicao > Condicao.Estragada;
+
+    /// <summary>
+    /// A cópia que vale como a última: a legível mais nova. Uma com data no futuro, feita com o relógio errado,
+    /// só vale se não houver outra.
+    /// </summary>
+    public static Copia? Atual(IReadOnlyList<Copia> copias, DateTime agora) =>
+        copias.FirstOrDefault(c => c.Legivel && c.Data <= agora) ?? copias.FirstOrDefault(c => c.Legivel);
 }
 
 /// <summary>A pasta onde ficam as cópias de um mundo.</summary>
@@ -26,7 +47,7 @@ public sealed class Deposito
 {
     public string Pasta { get; }
     public string Origem { get; }
-    string ArquivoDasNotas => Path.Combine(Pasta, "estrato.json");
+    Ficha<Dictionary<string, string>> Notas => new(Path.Combine(Pasta, "estrato.json"));
 
     /// <summary>Onde este mundo já ficou, em outra instalação do Windows. As cópias daquele tempo trazem estes caminhos.</summary>
     public IReadOnlyList<string> Antigas { get; }
@@ -35,17 +56,36 @@ public sealed class Deposito
 
     // O origem.json diz de onde o mundo veio, para que dois mundos de mesmo nome não se misturem.
     // A ferramenta em PowerShell só lê "origem" e ignora "antigas".
-    static Deposito? Abrir(string pasta)
+    sealed record Endereco(string? origem = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? antigas = null);
+    static Ficha<Endereco> FichaDaOrigem(string pasta) => new(Path.Combine(pasta, "origem.json"));
+
+    static Resposta LerOrigem(string pasta, out Endereco endereco)
+    {
+        var (leitura, valor) = FichaDaOrigem(pasta).Ler();
+        endereco = valor ?? new();
+        return leitura == Resposta.Lida && string.IsNullOrEmpty(endereco.origem) ? Resposta.Estragada : leitura;
+    }
+
+    static Deposito? Abrir(string pasta) => LerOrigem(pasta, out var e) switch
+    {
+        Resposta.Lida => new(pasta, e.origem!, e.antigas),
+        Resposta.Falta => null,
+        _ => PelasCopias(pasta),
+    };
+
+    // Sem poder ler o origem.json, as próprias cópias dizem de onde vieram. Assim o histórico não some da tela, e o mundo
+    // não ganha uma segunda pasta. Uma cópia de outro mundo, colocada ali à mão, tem outro nome e não vale.
+    static Deposito? PelasCopias(string pasta)
     {
         try
         {
-            using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(pasta, "origem.json")));
-            var antigas = json.RootElement.TryGetProperty("antigas", out var a) && a.ValueKind == JsonValueKind.Array
-                ? a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : [];
-            return json.RootElement.GetProperty("origem").GetString() is { } origem ? new(pasta, origem, antigas) : null;
+            return new Deposito(pasta, "").Copias().Where(c => c.Problema == "")
+                .Select(c => new Deposito(pasta, c.Manifesto.origem) { Recuperado = true }).FirstOrDefault(d => d.Ordem < int.MaxValue);
         }
-        catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException) { return null; }
+        catch (Exception e) when (Falha.Prevista(e)) { return null; }   // uma pasta fechada não pode parar a cópia de todos os mundos
     }
+
+    bool Recuperado { get; init; }   // o origem.json não pôde ser lido, e a origem veio das cópias
 
     /// <summary>Todos os depósitos de um destino, inclusive de mundos que já não existem no jogo.</summary>
     public static List<Deposito> Listar(string destino)
@@ -59,17 +99,18 @@ public sealed class Deposito
 
     /// <summary>
     /// O depósito deste mundo. Se a pessoa duplicou a pasta à mão, as duas têm a mesma origem: vale a que
-    /// tem o nome que o Estrato dá, para as próximas cópias não irem para a duplicata.
+    /// tem o nome que o Estrato dá, para as próximas cópias não irem para a duplicata. Entre duas assim, vale a que tem
+    /// o origem.json: até a 1.5.0, perder esse arquivo fazia o mundo continuar em "Mundo (2)", onde estão as cópias novas.
     /// </summary>
     public static Deposito? Do(IEnumerable<Deposito> depositos, string origem) =>
-        depositos.Where(d => Arquivos.MesmoCaminho(d.Origem, origem)).MinBy(d => d.Ordem);
+        depositos.Where(d => Arquivos.MesmoCaminho(d.Origem, origem)).MinBy(d => (d.Ordem == int.MaxValue, d.Recuperado, d.Ordem));
 
     // 1 = "Mundo", 2 = "Mundo (2)"; qualquer outro nome fica por último
     int Ordem
     {
         get
         {
-            var (pasta, mundo) = (Path.GetFileName(Pasta), Origem.Split('\\', '/').Last(p => p != ""));
+            var (pasta, mundo) = (Path.GetFileName(Pasta), Origem.Split('\\', '/').LastOrDefault(p => p != "") ?? "");
             if (string.Equals(pasta, mundo, StringComparison.OrdinalIgnoreCase)) return 1;
             return pasta.StartsWith(mundo + " (", StringComparison.OrdinalIgnoreCase) && pasta.EndsWith(')')
                 && int.TryParse(pasta.AsSpan(mundo.Length + 2, pasta.Length - mundo.Length - 3), out var n) ? n : int.MaxValue;
@@ -96,7 +137,7 @@ public sealed class Deposito
             if (vazio.TemCopias) throw new Falha($"Já existem cópias de outro mundo com este nome: {vazio.Pasta}");
             File.Delete(Path.Combine(vazio.Pasta, "origem.json"));
         }
-        Arquivos.GravarSeguro(Path.Combine(Pasta, "origem.json"), JsonSerializer.Serialize(new { origem = nova, antigas = novo.Antigas }, Arquivos.Json));
+        FichaDaOrigem(Pasta).Mudar(new(), _ => new(nova, [.. novo.Antigas]));
         return novo;
     }
 
@@ -117,24 +158,40 @@ public sealed class Deposito
 
     public static Deposito Criar(string destino, Mundo mundo)
     {
-        if (Procurar(destino, mundo.Pasta) is { } ja) return ja;
+        if (Procurar(destino, mundo.Pasta) is { } ja)
+        {
+            if (LerOrigem(ja.Pasta, out _) == Resposta.Estragada) FichaDaOrigem(ja.Pasta).Refazer(new(ja.Origem));
+            return ja;
+        }
         for (var n = 1; ; n++)
         {
             var pasta = Path.Combine(destino, n == 1 ? mundo.Nome : $"{mundo.Nome} ({n})");
-            if (File.Exists(Path.Combine(pasta, "origem.json"))) continue;   // é de outro mundo
+            switch (LerOrigem(pasta, out _))
+            {
+                case Resposta.Lida: continue;   // é de outro mundo
+                // Pode ser deste mundo: criar outra pasta agora dividiria o histórico em dois
+                case Resposta.SemResposta when Abrir(pasta) is null && new Deposito(pasta, "").TemCopias: throw new Falha($"Não consegui ler agora de que mundo são as cópias em {pasta}. Vou tentar de novo.");
+                case Resposta.SemResposta: continue;
+                case Resposta.Estragada when new Deposito(pasta, "").TemCopias: continue;   // são de outro mundo, ou não dá para saber
+                case Resposta.Estragada:
+                    FichaDaOrigem(pasta).Refazer(new(mundo.Pasta));
+                    return new(pasta, mundo.Pasta);
+            }
             // Pasta que já tinha outras coisas não é nossa: não mexe nela
             if (Directory.Exists(pasta) && Directory.EnumerateFileSystemEntries(pasta).Any()) continue;
             Directory.CreateDirectory(pasta);
-            Arquivos.GravarSeguro(Path.Combine(pasta, "origem.json"), JsonSerializer.Serialize(new { origem = mundo.Pasta }, Arquivos.Json));
+            FichaDaOrigem(pasta).Gravar(new(mundo.Pasta));
             return new(pasta, mundo.Pasta);
         }
     }
 
     /// <summary>Cópias prontas, da mais nova para a mais antiga. Uma cópia ruim não esconde as boas.</summary>
-    public List<Copia> Copias()
+    /// <param name="conhecidas">Cópias iguais que estão em outra pasta: os dados delas valem aqui, sem abrir o arquivo.</param>
+    public List<Copia> Copias(IEnumerable<Copia>? conhecidas = null)
     {
-        var notas = LerNotas();
-        var conferencias = LerConferencias();
+        var iguais = (conhecidas ?? []).Where(c => c.Problema == "").DistinctBy(c => c.Nome).ToDictionary(c => c.Nome);
+        var notas = Notas.Ou([]);
+        var conferencias = Conferencias.Ou([]);
         var copias = new List<Copia>();
         foreach (var (pasta, fixada) in new[] { (Pasta, false), (Path.Combine(Pasta, FormatoDaCopia.PastaDasFixadas), true) })
         {
@@ -152,7 +209,7 @@ public sealed class Deposito
                 {
                     var info = new FileInfo(arquivo);
                     copia = copia with { Tamanho = info.Length };
-                    var (manifesto, momento) = DadosDe(info);
+                    var (manifesto, momento) = iguais.GetValueOrDefault(copia.Nome) is { } igual && igual.Tamanho == info.Length ? (igual.Manifesto, igual.Momento) : DadosDe(info);
                     copia = copia with { Manifesto = manifesto, Momento = momento };
                 }
                 catch (FileNotFoundException) { continue; }   // outra tarefa acabou de tirar ou fixar esta cópia
@@ -230,53 +287,44 @@ public sealed class Deposito
         return Path.GetDirectoryName(pasta)!;
     }
 
-    Dictionary<string, string> LerNotas()
-    {
-        try { return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(ArquivoDasNotas)) ?? []; }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return []; }
-    }
+    /// <summary>
+    /// Dá para confiar no que se sabe das cópias? Sem conseguir ler as conferências, uma estragada pareceria boa,
+    /// e a limpeza poderia apagar as que prestam por causa dela.
+    /// </summary>
+    public bool PodeLimpar => Conferencias.Ler().Resposta != Resposta.SemResposta;
 
-    public void Anotar(string nomeDaCopia, string nota)
+    public void Anotar(string nomeDaCopia, string nota) => Notas.Mudar([], notas =>
     {
-        var notas = LerNotas();
-        if (notas.GetValueOrDefault(nomeDaCopia, "") == nota.Trim()) return;
-        if (string.IsNullOrWhiteSpace(nota)) notas.Remove(nomeDaCopia); else notas[nomeDaCopia] = nota.Trim();
         // Notas de cópias que já saíram não precisam ficar
         var existentes = Copias().Select(c => c.Nome).ToHashSet();
-        foreach (var velha in notas.Keys.Where(k => !existentes.Contains(k)).ToList()) notas.Remove(velha);
-        Arquivos.GravarSeguro(ArquivoDasNotas, JsonSerializer.Serialize(notas, Arquivos.Json));
-    }
+        var novas = notas.Where(n => n.Key != nomeDaCopia && existentes.Contains(n.Key)).ToDictionary();
+        if (!string.IsNullOrWhiteSpace(nota)) novas[nomeDaCopia] = nota.Trim();
+        return novas;
+    });
 
     // Quando cada cópia foi relida e o que se achou. Fica junto delas, para valer também depois de formatar o PC.
     sealed record Conferencia(DateTime quando, string? problema);
-    string ArquivoDasConferencias => Path.Combine(Pasta, "conferencias.json");
-
-    Dictionary<string, Conferencia?> LerConferencias()
-    {
-        try { return JsonSerializer.Deserialize<Dictionary<string, Conferencia?>>(File.ReadAllText(ArquivoDasConferencias)) ?? []; }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return []; }
-    }
+    Ficha<Dictionary<string, Conferencia?>> Conferencias => new(Path.Combine(Pasta, "conferencias.json"));
 
     /// <summary>Guarda o resultado de uma conferência. Problema vazio = a cópia está íntegra, e uma marca antiga sai.</summary>
-    public void AnotarConferencia(string nomeDaCopia, string problema, DateTime quando)
+    public void AnotarConferencia(string nomeDaCopia, string problema, DateTime quando) => Conferencias.Mudar([], antes =>
     {
         var existentes = Copias().Select(c => c.Nome).ToHashSet();
-        var todas = LerConferencias().Where(p => existentes.Contains(p.Key)).ToDictionary();
+        var todas = antes.Where(p => existentes.Contains(p.Key)).ToDictionary();
         if (existentes.Contains(nomeDaCopia)) todas[nomeDaCopia] = new(quando, problema);
-        Arquivos.GravarSeguro(ArquivoDasConferencias, JsonSerializer.Serialize(todas, Arquivos.Json));
-    }
+        return todas;
+    });
 
-    string ArquivoDaVolta => Path.Combine(Pasta, "voltou.json");
+    Ficha<DateTime> Volta => new(Path.Combine(Pasta, "voltou.json"));
 
     /// <summary>Anota que a pessoa voltou para uma cópia agora: o mundo pode ter ficado menor, e isso não é um sumiço.</summary>
-    public void AnotarVolta() => Arquivos.GravarSeguro(ArquivoDaVolta, JsonSerializer.Serialize(DateTime.Now));
+    public void AnotarVolta() => Volta.Gravar(DateTime.Now);
 
     /// <summary>Quando a pessoa voltou para uma cópia pela última vez, também se foi pela ferramenta em PowerShell.</summary>
     public DateTime? Voltou()
     {
         var pelaPasta = Restauracao.UltimoGuardado(Origem)?.Quando;
-        try { return JsonSerializer.Deserialize<DateTime>(File.ReadAllText(ArquivoDaVolta)) is var d && pelaPasta > d ? pelaPasta : d; }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return pelaPasta; }
+        return Volta.Ler() is (Resposta.Lida, var d) && !(pelaPasta > d) ? d : pelaPasta;
     }
 
     /// <summary>

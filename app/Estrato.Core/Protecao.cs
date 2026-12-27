@@ -16,8 +16,10 @@ public sealed record Resultado(Mundo Mundo, Situacao Situacao, string Texto)
 }
 
 /// <summary>Faz as cópias. O mundo original só é lido, nunca alterado.</summary>
-public sealed class Protecao(Ajustes ajustes)
+public sealed class Protecao(Ajustes ajustes, TimeProvider? tempo = null)
 {
+    DateTime Agora => (tempo ?? TimeProvider.System).GetLocalNow().DateTime;
+
     const string EmUso = "O mundo está aberto ou sendo gravado. Feche o jogo e tente de novo.";
 
     /// <summary>Copia os mundos que mudaram. Um mundo com problema não impede a cópia dos outros.</summary>
@@ -48,7 +50,7 @@ public sealed class Protecao(Ajustes ajustes)
                 continue;
             }
             if (ajustes.DestinoExtra != "")
-                try { LevarAoExtra(mundo, destino, progresso, parar); }
+                try { new Espelho(ajustes, tempo).Levar(mundo, Deposito.Criar(destino, mundo), progresso, parar); }
                 catch (Exception e) when (Falha.Prevista(e)) { r = r with { FalhaExtra = e.Message }; }
             resultados.Add(r);
         }
@@ -67,7 +69,7 @@ public sealed class Protecao(Ajustes ajustes)
 
         // Nada mudou desde a última? Então não gasta espaço nem empurra cópias antigas. Uma estragada não vale como última.
         var copias = deposito.Copias();
-        var ultima = copias.FirstOrDefault(c => c.Problema == "" && c.Estragada == "");
+        var ultima = Copia.Atual(copias, Agora);
         if (ultima is not null && ResumoDe(ultima) == antes.Resumo)
             return new(mundo, Situacao.Igual, "Nada mudou desde a última cópia.");
 
@@ -80,12 +82,12 @@ public sealed class Protecao(Ajustes ajustes)
         Discos.ExigirEspaco(deposito.Pasta, antes.Total, "na pasta das cópias");
         var ficha = Mundos.LerFicha(mundo.Pasta);
 
-        var agora = DateTime.Now;
+        var agora = Agora;
         string final;
         while (File.Exists(final = Path.Combine(deposito.Pasta, agora.ToString(FormatoDaCopia.DataNoNome) + ".zip")))
         {
             Thread.Sleep(1100);
-            agora = DateTime.Now;
+            agora = Agora;
         }
 
         var novosDanos = 0;
@@ -99,6 +101,7 @@ public sealed class Protecao(Ajustes ajustes)
                     mundo = mundo.Nome, origem = mundo.Pasta, criado_em = DateTimeOffset.Now.ToString("o"),
                     motivo = motivo.ToString().ToLowerInvariant(),
                     suspeita = !levelBom || motivo == Motivo.Inicializacao || novosDanos > 0,
+                    suspeita_por = !levelBom || novosDanos > 0 ? Manifesto.PorDano : motivo == Motivo.Inicializacao ? Manifesto.PorInterrupcao : "",
                     versao = ficha.Versao, versao_dos_dados = ficha.VersaoDosDados, danos = danos,
                 };
             });
@@ -118,7 +121,7 @@ public sealed class Protecao(Ajustes ajustes)
         if (podeLimpar)
         {
             espera.Recomecar();
-            foreach (var velha in Limpeza.Escolher(deposito.Copias(), Path.GetFileName(final), ajustes.DiasGuardados))
+            if (deposito.PodeLimpar) foreach (var velha in Limpeza.Escolher(deposito.Copias(), Path.GetFileName(final), ajustes.DiasGuardados))
                 if (Arquivos.Apagar(velha.Arquivo) && velha.Data.Date != agora.Date) sairam.Add(velha);   // a do mesmo dia foi só substituída
         }
         var historia = ficha.Momento?.Desde(copias.FirstOrDefault(c => c.Momento is not null)?.Momento)?.Frase ?? "";
@@ -145,7 +148,9 @@ public sealed class Protecao(Ajustes ajustes)
         else return "";
         if (boa is null) return aviso;
         if (!boa.Fixada) deposito.Fixar(boa, true);
-        if (boa.Nota == "") deposito.Anotar(boa.Nome, nota);
+        if (boa.Nota == "")
+            try { deposito.Anotar(boa.Nome, nota); }
+            catch (Exception e) when (Falha.Prevista(e)) { }   // a cópia já está fixada, e é isso que a protege
         return soVersao ? aviso
             : $"{aviso} Fixei a cópia de {boa.Data:dd/MM 'às' HH:mm}, para você poder voltar a ela.";
     }
@@ -179,30 +184,5 @@ public sealed class Protecao(Ajustes ajustes)
             return soma;
         }
         catch (Exception e) when (e is IOException or InvalidDataException) { return 0; }
-    }
-
-    // ---------- Backup em nuvem ----------
-
-    // Leva a cópia mais nova para a pasta da nuvem. Se falhar, a próxima rodada tenta de novo.
-    void LevarAoExtra(Mundo mundo, string destino, IProgress<Progresso>? progresso, CancellationToken parar)
-    {
-        var principal = Deposito.Criar(destino, mundo);
-        var ultima = principal.Copias().FirstOrDefault(c => c.Problema == "" && c.Estragada == "");
-        if (ultima is null) return;
-        Discos.ExigirLigado(ajustes.DestinoExtra);
-        var extra = Arquivos.CaminhoReal(ajustes.DestinoExtra);
-        Directory.CreateDirectory(extra);
-        Deposito.AdotarComo(extra, principal);   // o Windows foi formatado, e o mundo voltou em outro endereço
-        var deposito = Deposito.Criar(extra, mundo);
-        deposito.LimparProvisorios();
-        // Pergunta só pelo nome: abrir os arquivos faria a nuvem baixá-los de volta
-        if (new[] { "", FormatoDaCopia.PastaDasFixadas }.Any(p => File.Exists(Path.Combine(deposito.Pasta, p, ultima.Nome)))) return;
-        // A nuvem já tem uma mais nova (a pessoa excluiu a daqui): não envia uma antiga
-        if (Directory.GetFiles(deposito.Pasta, "*.zip").Any(a => FormatoDaCopia.DataDe(a) > ultima.Data)) return;
-        Discos.ExigirEspaco(deposito.Pasta, ultima.Tamanho, "na pasta das cópias");
-        progresso?.Report(new(mundo.Nome, "Copiando para a pasta da nuvem", 0, 0));
-        deposito.Guardar(ultima.Nome, parcial => File.Copy(ultima.Arquivo, parcial), progresso, parar, doDisco: false);
-        if (ultima.Boa)
-            foreach (var velha in Limpeza.Escolher(deposito.Copias(), ultima.Nome, ajustes.DiasNoExtra)) Arquivos.Apagar(velha.Arquivo);
     }
 }
