@@ -224,6 +224,29 @@ Testar 'guarda só as N mais novas e não toca em outros arquivos' {
     Confirmar ([IO.File]::Exists("$($c.Copias)/meu.zip")) 'arquivo pessoal intacto'
 }
 
+Testar 'com o Estrato em uso, não apaga nenhuma cópia, nem no destino extra' {
+    $c = New-Cena 1
+    $extra = "$($c.Pasta)/nuvem"
+    [IO.File]::AppendAllText($c.Config, "destino_extra = $extra`r`ncopias_no_extra = 1`r`n")
+    $antes = $env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA = "$($c.Pasta)/local"
+        [void][IO.Directory]::CreateDirectory("$env:LOCALAPPDATA/Estrato")
+        [IO.File]::WriteAllText("$env:LOCALAPPDATA/Estrato/ajustes.json", '{}')
+        foreach ($dia in '01', '02') {
+            [void](Copiar $c); Update-Mundo $c.Mundo
+            foreach ($p in $c.Copias, "$extra/Mundo é [bom]") { Set-Data (Listar $p)[0] "2020-01-${dia}_10-00-00" }
+        }
+        Confirmar ((Copiar $c) -eq 0) 'a cópia continua funcionando'
+        Confirmar ((Listar $c.Copias).Count -eq 3) 'as três ficam'
+        Confirmar ((Listar "$extra/Mundo é [bom]").Count -eq 3) 'as da nuvem também'
+    }
+    finally { $env:LOCALAPPDATA = $antes }
+    Update-Mundo $c.Mundo
+    [void](Copiar $c)
+    Confirmar ((Listar $c.Copias).Count -eq 1) 'sem o Estrato, vale o limite do config.ini'
+}
+
 Testar 'cópia ao ligar o PC não apaga nem conta como boa' {
     $c = New-Cena 1
     [void](Copiar $c); Set-Data (Listar $c.Copias)[0] '2020-01-01_10-00-00'; Update-Mundo $c.Mundo

@@ -37,6 +37,7 @@ public sealed class Vigia
     Sessao? _sessao;
     Motivo? _falta;                 // a cópia que falta fazer
     bool _jogando, _primeiro = true;
+    string? _aoComecar;
     long _abriu;                    // quando o jogo abriu, no relógio que não muda com o horário do PC
     long? _launcherDesde, _paradoDesde;
     string _retrato = "";
@@ -58,7 +59,8 @@ public sealed class Vigia
         // O jogo fechou bem, mas o PC foi desligado antes da cópia: é uma cópia normal, não suspeita.
         // Sem sessão pendente, confere uma vez se algo mudou com o Estrato fechado.
         _falta = _sessao is { Fechada: false } ? Motivo.Inicializacao : Motivo.Fechamento;
-        if (_falta == Motivo.Inicializacao) Avisar("A última sessão terminou sem o jogo fechar direito. Vou guardar o mundo como está, sem apagar nenhuma cópia.");
+        // Quem escuta os avisos só se liga depois de criar a vigia: este espera o primeiro passo
+        if (_falta == Motivo.Inicializacao) _aoComecar = "A última sessão terminou sem o jogo fechar direito. Vou guardar o mundo como está, sem apagar nenhuma cópia.";
         _proxima = _tempo.GetUtcNow();
     }
 
@@ -87,6 +89,7 @@ public sealed class Vigia
 
     void Pensar()
     {
+        if (_aoComecar is { } aviso) { _aoComecar = null; Avisar(aviso); }
         var ajustes = _ajustes();
         var aberto = _sonda.JogoAberto();
         if (aberto && !_jogando)

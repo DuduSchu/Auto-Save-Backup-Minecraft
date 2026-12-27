@@ -164,6 +164,41 @@ public sealed class TestesDaVigia : IDisposable
     }
 
     [Fact]
+    public void Queda_de_luz_chega_a_quem_se_liga_depois_de_criar_a_vigia()
+    {
+        var v = Nova();
+        sonda.Jogo = true; Passar(v, 60);
+        sonda.Jogo = false;
+        var outra = Nova();
+        var ditos = new List<string>();
+        outra.Avisou += ditos.Add;
+        Passar(outra, 10);
+        Assert.Single(ditos, t => t.StartsWith("A última sessão terminou sem o jogo fechar direito."));
+    }
+
+    [Fact]
+    public void Diario_nao_perde_a_linha_que_vem_depois_de_uma_cortada()
+    {
+        var arquivo = Path.Combine(f.Raiz, "diario.log");
+        File.WriteAllText(arquivo, "{\"Quan");   // faltou luz no meio da gravação
+        var d = new Diario(arquivo);
+        d.Anotar(Diario.Tipo.Copia, "um");
+        d.Anotar(Diario.Tipo.Info, "dois");
+        Assert.Equal(["dois", "um"], d.Ler().Select(l => l.Texto));
+        Assert.Equal(3, File.ReadAllLines(arquivo).Length);
+    }
+
+    [Fact]
+    public void Sem_a_pasta_das_copias_a_trava_diz_a_verdade()
+    {
+        var falha = Assert.Throws<Falha>(() => Trava.Pegar(Path.Combine(f.Raiz, "sumiu")));
+        Assert.StartsWith("Não achei a pasta das cópias", falha.Message);
+        Assert.NotEqual(TipoDeFalha.EmUso, falha.Tipo);
+        using var trava = Trava.Pegar(f.Raiz);
+        Assert.Equal(TipoDeFalha.EmUso, Assert.Throws<Falha>(() => Trava.Pegar(f.Raiz)).Tipo);
+    }
+
+    [Fact]
     public void Diario_ignora_linha_cortada()
     {
         var arquivo = Path.Combine(f.Raiz, "diario.log");

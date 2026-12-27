@@ -277,9 +277,19 @@ function Get-MotivoParaPular([string]$Pasta, $Inventario, [string]$Motivo, $Regr
     return $texto
 }
 
+# O Estrato já foi configurado neste PC? Então é ele quem apaga as antigas: o limite dele pode ser maior que o do
+# config.ini, e só ele sabe quais cópias estragaram depois de prontas.
+function Test-EstratoCuida {
+    return [bool]$env:LOCALAPPDATA -and [IO.File]::Exists([IO.Path]::Combine($env:LOCALAPPDATA, 'Estrato', 'ajustes.json'))
+}
+
 # Guarda uma cópia boa por dia (a mais nova) dos N dias mais recentes e apaga as outras.
 # Só dias com cópia contam. Cópias suspeitas não contam, para não empurrar as boas para fora.
 function Remove-CopiasAntigas([string]$Pasta, [string]$Nova, [int]$Guardar) {
+    if (Test-EstratoCuida) {
+        Write-Host '  Não apaguei cópias antigas: quem cuida disso neste PC é o Estrato.'
+        return
+    }
     $copias = @(Get-Copias $Pasta)
     if ($copias[0] -ne $Nova) {
         Write-Host '  Aviso: há cópia com data futura (o relógio mudou?). Não apaguei nenhuma antiga.'

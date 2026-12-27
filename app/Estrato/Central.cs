@@ -148,8 +148,8 @@ public sealed class Central
             _parar = null;
             // Copiar um mundo grande usa centenas de MB, e o programa fica aberto o dia todo: devolve ao Windows
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive);
+            Andou?.Invoke(null);   // antes de dar a vez: senão apagaria o andamento de quem vem depois
             _umaPorVez.Release();
-            Andou?.Invoke(null);
             if (avisar) Mudou?.Invoke();
         }
     }

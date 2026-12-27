@@ -23,11 +23,22 @@ public sealed class Diario(string arquivo)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(arquivo)!);
                 if (File.Exists(arquivo) && new FileInfo(arquivo).Length > 1 << 20) File.Move(arquivo, arquivo + ".antigo", true);
-                File.AppendAllText(arquivo, JsonSerializer.Serialize(new Linha(DateTime.Now, tipo, texto), Compacto) + "\n");
+                var linha = JsonSerializer.Serialize(new Linha(DateTime.Now, tipo, texto), Compacto) + "\n";
+                File.AppendAllText(arquivo, Cortado() ? "\n" + linha : linha);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         Mudou?.Invoke();
+    }
+
+    // Uma queda de luz pode ter cortado a última linha: sem pular para a próxima, a linha nova se perderia junto com ela
+    bool Cortado()
+    {
+        if (!File.Exists(arquivo)) return false;
+        using var f = new FileStream(arquivo, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (f.Length == 0) return false;
+        f.Seek(-1, SeekOrigin.End);
+        return f.ReadByte() != '\n';
     }
 
     static readonly JsonSerializerOptions Compacto = new() { Encoder = Arquivos.Json.Encoder };
