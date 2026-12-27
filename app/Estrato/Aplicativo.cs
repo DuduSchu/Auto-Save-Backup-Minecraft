@@ -100,7 +100,7 @@ public sealed class Aplicativo : Application
                             Resumir(r), r.Any(x => x.Situacao == Situacao.Falhou), Mostrar);
                     }
                     catch (OperationCanceledException) { }
-                    catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { AvisoFlutuante.Mostrar("A cópia não foi feita", e.Message, true, Mostrar); }
+                    catch (Exception e) when (Falha.Prevista(e)) { AvisoFlutuante.Mostrar("A cópia não foi feita", e.Message, true, Mostrar); }
                 }),
                 new NativeMenuItemSeparator(),
                 Item("Sair e parar a cópia automática", () => _ = Sair(central)),

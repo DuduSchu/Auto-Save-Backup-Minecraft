@@ -183,7 +183,7 @@ public sealed class Vigia
     {
         long quantos = 0, tamanho = 0, ultima = 0;
         var opcoes = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (var saves in ajustes.Fontes.Where(f => f.Ativa).SelectMany(f => Arquivos.Expandir(f.Caminho)))
+        foreach (var saves in ajustes.PastasDeMundos())
             foreach (var a in new DirectoryInfo(saves).EnumerateFiles("*", opcoes))
             {
                 quantos++;

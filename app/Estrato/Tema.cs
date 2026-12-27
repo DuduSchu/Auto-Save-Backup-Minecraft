@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Estrato.Core;
 
 namespace Estrato;
 
@@ -98,12 +99,11 @@ public static class Tema
         return $"{dia}, {d:HH:mm}";
     }
 
+    /// <summary>Depois de "cópia de": "hoje às 19:39" ou "20 de dezembro às 18:02".</summary>
+    public static string DiaEHora(DateTime d) => Quando(d).ToLower(Aplicativo.Brasil).Replace(",", " às");
+
     /// <summary>O mesmo dia dentro de uma frase: "hoje às 19:39" ou "em 20 de dezembro às 18:02".</summary>
-    public static string NaFrase(DateTime d)
-    {
-        var texto = Quando(d).Replace(", ", " às ");
-        return d.Date >= DateTime.Today.AddDays(-1) ? texto.ToLower(Aplicativo.Brasil) : "em " + texto;
-    }
+    public static string NaFrase(DateTime d) => d.Date >= DateTime.Today.AddDays(-1) ? DiaEHora(d) : "em " + DiaEHora(d);
 
     // ---------- Figuras em pixels ----------
 
@@ -137,7 +137,7 @@ public static class Tema
         try
         {
             var arquivo = Path.Combine(item.Pasta, "icon.png");
-            if (File.Exists(arquivo)) { using var f = Core.Arquivos.Ler(arquivo); imagem = Bitmap.DecodeToWidth(f, 64, BitmapInterpolationMode.None); }
+            if (File.Exists(arquivo)) { using var f = Arquivos.Ler(arquivo); imagem = Bitmap.DecodeToWidth(f, 64, BitmapInterpolationMode.None); }
         }
         catch (Exception) { }   // imagem estragada: usa a inventada
         var s = Semente(item.Nome);

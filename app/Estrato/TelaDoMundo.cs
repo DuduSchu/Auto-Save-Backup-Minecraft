@@ -216,7 +216,7 @@ public sealed class TelaDoMundo : UserControl
     async Task Excluir(Copia c)
     {
         await _anotando;
-        var texto = $"A cópia de {Quando(c.Data).ToLower(Aplicativo.Brasil).Replace(",", " às")} vai para a Lixeira do Windows e só libera espaço quando você esvaziar a Lixeira. O mundo do jogo não muda.";
+        var texto = $"A cópia de {DiaEHora(c.Data)} vai para a Lixeira do Windows e só libera espaço quando você esvaziar a Lixeira. O mundo do jogo não muda.";
         if (c.Fixada) texto += "\n\nEsta cópia está fixada.";
         if (c.Boa && !_item.Copias.Any(x => x.Boa && x.Nome != c.Nome))
             texto += "\n\nAtenção: esta é a única cópia boa deste mundo." + (Existe ? "" : " Como ele não está mais no jogo, sem ela não há como trazê-lo de volta.");
@@ -280,7 +280,7 @@ public sealed class TelaDoMundo : UserControl
                 : $"{agora.Chunks:N0} chunks explorados. " + (mudados == 0 ? "Nenhum mudou desde esta cópia." : $"Em cobre, os {mudados:N0} que mudaram desde esta cópia.");
         }
         catch (OperationCanceledException) { }
-        catch (Exception e) when (e is Falha or IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception e) when (Falha.Prevista(e) || e is InvalidDataException)
         {
             _mapa.IsVisible = false;
             _legenda.Text = "Não consegui ler o terreno agora. Se o jogo estiver aberto, feche e tente de novo.";

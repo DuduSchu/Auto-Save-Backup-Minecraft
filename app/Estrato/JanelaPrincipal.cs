@@ -110,7 +110,7 @@ public sealed class JanelaPrincipal : Window
         var rodada = ++_rodada;
         List<ItemDaLista> itens;
         try { itens = await _central.Listar(); }
-        catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { if (_onde == "mundo") _tela.Content = Vazio("Não consegui ler os mundos", e.Message); return; }
+        catch (Exception e) when (Falha.Prevista(e)) { if (_onde == "mundo") _tela.Content = Vazio("Não consegui ler os mundos", e.Message); return; }
         if (rodada != _rodada) return;   // já há uma leitura mais nova
         var retrato = Retrato(itens);
         if (retrato == _mostrado && (_onde != "mundo" || _tela.Content is TelaDoMundo)) return;
@@ -156,7 +156,7 @@ public sealed class JanelaPrincipal : Window
 
     static (string, IBrush) Situacao(ItemDaLista i) => i.Protecao switch
     {
-        Protecoes.Protegido => ($"Cópia de {Quando(i.Copias[0].Data).ToLower(Aplicativo.Brasil).Replace(",", " às")}", i.Copias[0].Boa ? Apagado : Ouro),
+        Protecoes.Protegido => ($"Cópia de {DiaEHora(i.Copias[0].Data)}", i.Copias[0].Boa ? Apagado : Ouro),
         Protecoes.SemCopia => ("Ainda sem cópia", Ouro),
         Protecoes.Apagado => ("Saiu do jogo, cópia guardada", Perigo),
         _ => ("Fora da cópia automática", Apagado),
@@ -253,7 +253,7 @@ public sealed class JanelaPrincipal : Window
         if (_central.Ocupado && !mesmoOcupado) { await Avisar("Um momento", "Já há uma cópia ou restauração em andamento. Espere terminar e tente de novo."); return false; }
         try { await acao(); return true; }
         catch (OperationCanceledException) { return false; }
-        catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException or InvalidDataException) { await Avisar(falhou, e.Message); return false; }
+        catch (Exception e) when (Falha.Prevista(e) || e is InvalidDataException) { await Avisar(falhou, e.Message); return false; }
     }
 
     public async Task<string?> EscolherPasta(string titulo)

@@ -23,7 +23,7 @@ public sealed class TelaDeBoasVindas : UserControl
         if (_a.Destino == "") _a.Destino = Launchers.SugerirDestino(_a.Fontes[0].Caminho);
 
         List<Mundo> mundos;
-        try { mundos = Mundos.Listar(_a); } catch (Exception e) when (e is Falha or IOException or UnauthorizedAccessException) { mundos = []; }
+        try { mundos = Mundos.Listar(_a); } catch (Exception e) when (Falha.Prevista(e)) { mundos = []; }
         var achei = mundos.Count switch
         {
             0 => "Ainda não achei mundos na pasta padrão do Minecraft Java. Assim que você criar um, ele entra na proteção.",
