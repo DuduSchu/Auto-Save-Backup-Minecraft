@@ -61,6 +61,14 @@ public static class Acervo
         ListaDeCopias.Atualizar(ajustes);
     }
 
+    /// <summary>Guarda como a cópia saiu da conferência. Problema vazio = íntegra.</summary>
+    public static void AnotarConferencia(Ajustes ajustes, Deposito deposito, Copia copia, string problema, DateTime? quando = null)
+    {
+        using var trava = Trava.Pegar(ajustes.Destino);
+        deposito.AnotarConferencia(copia.Nome, problema, quando ?? DateTime.Now);
+        if (problema != copia.Estragada) ListaDeCopias.Atualizar(ajustes);
+    }
+
     /// <summary>Manda uma cópia para a Lixeira. A da nuvem, se houver, continua lá.</summary>
     public static void Excluir(Ajustes ajustes, Copia copia)
     {

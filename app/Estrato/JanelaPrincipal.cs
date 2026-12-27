@@ -158,6 +158,7 @@ public sealed class JanelaPrincipal : Window
 
     static (string, IBrush) Situacao(ItemDaLista i) => i.Protecao switch
     {
+        Protecoes.Protegido when i.Copias[0].Estragada != "" => ("A última cópia estragou", Perigo),
         Protecoes.Protegido => ($"Cópia de {DiaEHora(i.Copias[0].Data)}", i.Copias[0].Boa ? Apagado : Ouro),
         Protecoes.SemCopia => ("Ainda sem cópia", Ouro),
         Protecoes.SemDisco => ("Disco das cópias desligado", Ouro),

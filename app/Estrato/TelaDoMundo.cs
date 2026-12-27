@@ -145,6 +145,7 @@ public sealed class TelaDoMundo : UserControl
     {
         var c = _item.Copias[i];
         if (c.Problema != "") return ("Não pôde ser lida", Perigo);
+        if (c.Estragada != "") return ("Estragada", Perigo);
         // Sem as estatísticas do jogo não há o que contar, e o tamanho fica no lugar
         var historia = Vivido(i) is { } v ? (v.Curta == "" ? "menos de 1 min" : v.Curta)
             : c.Momento is { } m && Anterior(i) is null ? (m.Horas < 1 ? "menos de 1 h de jogo até aqui" : $"{m.Horas:N0} h de jogo até aqui")
@@ -179,8 +180,10 @@ public sealed class TelaDoMundo : UserControl
             "manual" => "Feita a pedido",
             _ => "",
         };
-        var fatos = string.Join(", ", new[] { origem, c.Manifesto.versao == "" ? "" : $"versão {c.Manifesto.versao}", Arquivos.Tamanho(c.Tamanho) }.Where(t => t != ""));
+        var fatos = string.Join(", ", new[] { origem, c.Manifesto.versao == "" ? "" : $"versão {c.Manifesto.versao}", Arquivos.Tamanho(c.Tamanho),
+            c.Conferida is { } vista && c.Estragada == "" ? $"conferida {NaFrase(vista)}" : "" }.Where(t => t != ""));
         var alerta = c.Problema != "" ? $"Esta cópia não pôde ser lida. {c.Problema}"
+            : c.Estragada != "" ? $"Estragada: ao reler esta cópia, o conteúdo não bateu com o original. O disco pode estar com defeito. {(_item.Copias.Any(x => x.Boa) ? "Use outra cópia." : _item.NoJogo ? "Clique em Copiar agora para fazer outra." : "Não a exclua: não há outra cópia boa deste mundo.")}"
             : !c.Manifesto.suspeita ? ""
             : c.Manifesto.motivo == "inicializacao" ? "Suspeita: a sessão anterior não terminou direito, talvez por queda de luz. Prefira uma cópia mais antiga, se puder."
             : "Suspeita: o mundo já parecia danificado quando esta cópia foi feita. Prefira uma mais antiga.";
@@ -191,7 +194,7 @@ public sealed class TelaDoMundo : UserControl
         var novo = Botao("Abrir como outro mundo", () => ComoNovo(c));
         ToolTip.SetTip(novo, "Cria um mundo separado a partir da cópia, com o nome que você escolher. O atual não muda.");
         var conferir = Botao("Conferir", () => Conferir(c));
-        ToolTip.SetTip(conferir, "Relê a cópia inteira e compara com o original");
+        ToolTip.SetTip(conferir, "Relê a cópia inteira no disco e compara com o original");
         var fixar = Botao(c.Fixada ? "Soltar" : "Fixar", async () =>
         {
             await _anotando;   // a nota que estava sendo escrita é gravada antes
@@ -218,7 +221,7 @@ public sealed class TelaDoMundo : UserControl
         _detalhe.Content = Coluna(14,
             Coluna(4, T(Quando(c.Data), 24, forte: true), T(fatos, 15, Apagado),
                 feitos == "" ? null : T($"Neste período, você {feitos}.", 15, Texto),
-                T($"Arquivo .zip: {c.Arquivo}", 13, Apagado), alerta == "" ? null : T(alerta, 15, c.Problema != "" ? Perigo : Ouro)),
+                T($"Arquivo .zip: {c.Arquivo}", 13, Apagado), alerta == "" ? null : T(alerta, 15, c.Problema != "" || c.Estragada != "" ? Perigo : Ouro)),
             Quebra(voltar, novo, fixar, conferir, Botao("Mostrar na pasta", () => Aplicativo.MostrarNaPasta(c.Arquivo)), Botao("Excluir", () => Excluir(c))),
             nota,
             Guardado());
@@ -250,7 +253,8 @@ public sealed class TelaDoMundo : UserControl
         var texto = Existe
             ? $"O mundo volta a ser como era {NaFrase(c.Data)}. {(perda == "" ? "" : $"Você deixa para trás {perda}. ")}O que você tem hoje não é apagado: fica guardado e dá para desfazer."
             : $"O mundo volta para o jogo como era {NaFrase(c.Data)}.";
-        if (c.Manifesto.suspeita) texto += "\n\nEsta cópia está marcada como suspeita. Se houver outra, prefira a outra.";
+        if (c.Estragada != "") texto += "\n\nEsta cópia não passou na conferência e pode não abrir. Se houver outra, prefira a outra. Se ela não puder ser usada, o mundo de hoje não é trocado.";
+        else if (c.Manifesto.suspeita) texto += "\n\nEsta cópia está marcada como suspeita. Se houver outra, prefira a outra.";
         if (!await _janela.Perguntar(Existe ? "Voltar para esta cópia?" : "Trazer o mundo de volta?", texto, Existe ? "Voltar" : "Trazer de volta", "voltar")) return;
         await _janela.Tentar("O mundo não foi trocado", async () =>
         {
@@ -288,10 +292,11 @@ public sealed class TelaDoMundo : UserControl
         await _janela.Avisar("Mundo criado", $"Ele aparece no Minecraft como {nome}.\n\nO Estrato não copia este mundo sozinho. Se for jogar nele, ligue a cópia automática em Ajustes.");
     });
 
-    async Task Conferir(Copia c) => await _janela.Tentar("Esta cópia tem um problema", async () =>
+    async Task Conferir(Copia c) => await _janela.Tentar("Não consegui conferir agora", async () =>
     {
-        await _central.Conferir(c, _item.Nome);
-        await _janela.Avisar("A cópia está íntegra", "Reli todos os arquivos dela e o conteúdo é igual ao do mundo original no momento da cópia.");
+        var problema = await _central.Conferir(_item, c);
+        if (problema != "") await _janela.Avisar("Esta cópia está estragada", "Reli os arquivos dela, e o conteúdo não bateu com o original. O disco das cópias pode estar com defeito, então confira também as outras. O motivo técnico está no Diário.");
+        else await _janela.Avisar("A cópia está íntegra", "Reli todos os arquivos dela e o conteúdo é igual ao do mundo original no momento da cópia.");
     });
 
     // ---------- O mapa ----------

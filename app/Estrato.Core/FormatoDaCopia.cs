@@ -41,8 +41,13 @@ public static partial class FormatoDaCopia
         Nome().IsMatch(Path.GetFileName(arquivo)) && DateTime.TryParseExact(Path.GetFileNameWithoutExtension(arquivo), DataNoNome,
             CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
 
-    public static ZipArchive Abrir(string arquivo) =>
-        new(new FileStream(arquivo, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete), ZipArchiveMode.Read, false, Encoding.UTF8);
+    /// <param name="doDisco">Lê do disco de verdade, e não do que o Windows ainda guarda na memória.</param>
+    public static ZipArchive Abrir(string arquivo, bool doDisco = false)
+    {
+        Stream fluxo = doDisco ? new LeituraDoDisco(arquivo) : new FileStream(arquivo, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        try { return new(fluxo, ZipArchiveMode.Read, false, Encoding.UTF8); }
+        catch { fluxo.Dispose(); throw; }   // um zip estragado não pode deixar o arquivo preso
+    }
 
     static string Texto(ZipArchive zip, string nome)
     {
@@ -103,13 +108,16 @@ public static partial class FormatoDaCopia
     /// Relê a cópia inteira e compara cada arquivo com a impressão digital gravada nela.
     /// Se receber uma pasta, também grava os arquivos lá. Usa várias leituras ao mesmo tempo.
     /// </summary>
-    public static Manifesto Conferir(string arquivo, IProgress<Progresso>? progresso = null, CancellationToken parar = default, string? extrairEm = null)
+    /// <param name="doDisco">Lê do disco de verdade; sem isso, uma cópia recém-gravada seria relida da memória.</param>
+    /// <param name="trabalhadores">Quantas leituras ao mesmo tempo; 0 = o programa escolhe; 1 = só na tarefa de quem chamou.</param>
+    public static Manifesto Conferir(string arquivo, IProgress<Progresso>? progresso = null, CancellationToken parar = default, string? extrairEm = null,
+        bool doDisco = false, int trabalhadores = 0)
     {
         try
         {
             Manifesto manifesto;
             List<ItemDaCopia> itens;
-            using (var zip = Abrir(arquivo))
+            using (var zip = Abrir(arquivo, doDisco))
             {
                 manifesto = LerManifesto(zip);
                 itens = LerItens(zip);
@@ -121,9 +129,9 @@ public static partial class FormatoDaCopia
             var etapa = extrairEm is null ? "Conferindo" : "Extraindo";
             var proximo = -1;
             // Cada trabalhador abre o zip por conta própria, porque o leitor do zip não pode ser dividido
-            Parallel.For(0, Math.Clamp(Environment.ProcessorCount, 1, 4), new ParallelOptions { CancellationToken = parar }, _ =>
+            void Trabalhar(int _)
             {
-                using var zip = Abrir(arquivo);
+                using var zip = Abrir(arquivo, doDisco);
                 var bloco = new byte[1 << 18];
                 for (int i; (i = Interlocked.Increment(ref proximo)) < itens.Count;)
                 {
@@ -131,23 +139,27 @@ public static partial class FormatoDaCopia
                     var item = itens[i];
                     using var dados = zip.GetEntry($"{manifesto.mundo}/{item.Relativo}")!.Open();
                     var alvo = extrairEm is null ? null : Path.Combine(extrairEm, item.Relativo);
-                    if (alvo is null) ConferirDados(dados, item, null, bloco);
+                    if (alvo is null) ConferirDados(dados, item, null, bloco, parar);
                     else
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(alvo)!);
                         using (var saida = new FileStream(alvo, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                         {
-                            ConferirDados(dados, item, saida, bloco);
+                            ConferirDados(dados, item, saida, bloco, parar);
                             saida.Flush(true);   // garante que chegou ao disco, não só à memória
                         }
                         File.SetLastWriteTimeUtc(alvo, new DateTime(item.Ticks, DateTimeKind.Utc));
                     }
                     progresso?.Report(new(manifesto.mundo, etapa, Interlocked.Add(ref feito, item.Tamanho), total));
                 }
-            });
+            }
+            if (trabalhadores == 1) Trabalhar(0);
+            else Parallel.For(0, trabalhadores > 0 ? trabalhadores : Math.Clamp(Environment.ProcessorCount, 1, 4), new ParallelOptions { CancellationToken = parar }, Trabalhar);
             return manifesto;
         }
         catch (AggregateException e) when (e.InnerExceptions.OfType<Falha>().FirstOrDefault() is { } falha) { throw falha; }
+        catch (AggregateException e) when (e.GetBaseException() is OperationCanceledException) { throw new OperationCanceledException(parar); }
+        catch (Exception e) when (e.GetBaseException() is OutOfMemoryException) { throw new Falha("Falta memória no computador para conferir a cópia agora.", TipoDeFalha.EmUso); }
         catch (AggregateException e) { throw new Falha($"A cópia tem um problema: {e.GetBaseException().Message}"); }
         catch (InvalidDataException e) { throw new Falha($"A cópia está danificada: {e.Message}"); }
     }
@@ -184,12 +196,13 @@ public static partial class FormatoDaCopia
             if (zip.GetEntry(prefixo + i.Relativo) is null) throw new Falha($"Falta na cópia: {i.Relativo}");
     }
 
-    static void ConferirDados(Stream dados, ItemDaCopia item, Stream? saida, byte[] bloco)
+    static void ConferirDados(Stream dados, ItemDaCopia item, Stream? saida, byte[] bloco, CancellationToken parar)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long tamanho = 0;
         for (int n; (n = dados.Read(bloco)) > 0; tamanho += n)
         {
+            parar.ThrowIfCancellationRequested();
             sha.AppendData(bloco, 0, n);
             saida?.Write(bloco, 0, n);
         }

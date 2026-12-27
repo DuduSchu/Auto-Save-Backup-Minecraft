@@ -65,9 +65,9 @@ public sealed class Protecao(Ajustes ajustes)
         var deposito = Deposito.Criar(destino, mundo);
         deposito.LimparProvisorios();
 
-        // Nada mudou desde a última? Então não gasta espaço nem empurra cópias antigas
+        // Nada mudou desde a última? Então não gasta espaço nem empurra cópias antigas. Uma estragada não vale como última.
         var copias = deposito.Copias();
-        var ultima = copias.FirstOrDefault(c => c.Problema == "");
+        var ultima = copias.FirstOrDefault(c => c.Problema == "" && c.Estragada == "");
         if (ultima is not null && ResumoDe(ultima) == antes.Resumo)
             return new(mundo, Situacao.Igual, "Nada mudou desde a última cópia.");
 
@@ -186,7 +186,7 @@ public sealed class Protecao(Ajustes ajustes)
     // Leva a cópia mais nova para a pasta da nuvem. Se falhar, a próxima rodada tenta de novo.
     void LevarAoExtra(Mundo mundo, string destino, IProgress<Progresso>? progresso, CancellationToken parar)
     {
-        var ultima = Deposito.Criar(destino, mundo).Copias().FirstOrDefault(c => c.Problema == "");
+        var ultima = Deposito.Criar(destino, mundo).Copias().FirstOrDefault(c => c.Problema == "" && c.Estragada == "");
         if (ultima is null) return;
         Discos.ExigirLigado(ajustes.DestinoExtra);
         var extra = Arquivos.CaminhoReal(ajustes.DestinoExtra);
@@ -199,7 +199,7 @@ public sealed class Protecao(Ajustes ajustes)
         if (Directory.GetFiles(deposito.Pasta, "*.zip").Any(a => FormatoDaCopia.DataDe(a) > ultima.Data)) return;
         Discos.ExigirEspaco(deposito.Pasta, ultima.Tamanho, "na pasta das cópias");
         progresso?.Report(new(mundo.Nome, "Copiando para a pasta da nuvem", 0, 0));
-        deposito.Guardar(ultima.Nome, parcial => File.Copy(ultima.Arquivo, parcial), progresso, parar);
+        deposito.Guardar(ultima.Nome, parcial => File.Copy(ultima.Arquivo, parcial), progresso, parar, doDisco: false);
         if (ultima.Boa)
             foreach (var velha in Limpeza.Escolher(deposito.Copias(), ultima.Nome, ajustes.DiasNoExtra)) Arquivos.Apagar(velha.Arquivo);
     }

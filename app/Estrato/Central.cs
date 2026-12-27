@@ -73,6 +73,31 @@ public sealed class Central
                 Thread.Sleep(5000);
             }
         }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Vigia" }.Start();
+        // A ronda lê uma cópia inteira, então fica à parte: não atrasa a vigia nem ocupa a vez de quem pedir algo
+        var ronda = new Ronda(_dados, () => Ajustes, () => !Ocupado && Vigia.Estado == Estado.Vigiando && !Sonda.JogoAberto(), Ociosidade.Agora);
+        new Thread(() => { while (true) { Rondar(ronda); Thread.Sleep(30_000); } }) { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "Ronda" }.Start();
+    }
+
+    /// <summary>Um passo da ronda das cópias. Se achar um estrago novo, avisa.</summary>
+    public void Rondar(Ronda ronda)
+    {
+        try
+        {
+            if (ronda.Passo() is not { } a) return;
+            var dia = a.Copia.Data.ToString("dd/MM/yyyy 'às' HH:mm");
+            if (a.Exame.Saude == Saude.Integra) Diario.Anotar(Diario.Tipo.Info, $"{a.Mundo}: na ronda, reli a cópia de {dia} e ela está íntegra.");
+            else if (a.Novidade) AvisarEstrago(a.Mundo, a.Copia, a.Exame.Problema, a.OutraBoa, a.NoJogo);
+            Mudou?.Invoke();
+        }
+        catch (Exception e) { Diario.Anotar(Diario.Tipo.Erro, $"A ronda das cópias parou e tenta de novo depois. {e.Message}"); }   // nunca derruba o programa
+    }
+
+    void AvisarEstrago(string mundo, Copia copia, string problema, Copia? outra, bool noJogo)
+    {
+        var texto = $"A cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} estragou, e o disco das cópias pode estar com defeito. "
+            + (outra is null ? "Não há outra cópia boa deste mundo. " + (noJogo ? "Abra o Estrato e clique em Copiar agora." : "Não a exclua, porque o mundo não está mais no jogo.") : $"A de {outra.Data:dd/MM/yyyy 'às' HH:mm} continua valendo.");
+        Diario.Anotar(Diario.Tipo.Erro, $"{mundo}: {texto} {problema}");
+        Avisou?.Invoke(mundo, texto, true);
     }
 
     long _proximaLimpeza;
@@ -252,16 +277,17 @@ public sealed class Central
         return nome;
     });
 
-    public Task<bool> Conferir(Copia copia, string mundo) => Sozinho((progresso, parar) =>
+    /// <summary>Relê a cópia do disco e guarda o resultado. Devolve o problema achado, ou vazio se ela está íntegra.</summary>
+    public Task<string> Conferir(ItemDaLista item, Copia copia) => Sozinho((progresso, parar) =>
     {
-        try { FormatoDaCopia.Conferir(copia.Arquivo, progresso, parar); }
-        catch (Exception e) when (Falha.Prevista(e) || e is InvalidDataException)
-        {
-            Diario.Anotar(Diario.Tipo.Erro, $"{mundo}: a cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} não passou na conferência. {e.Message}");
-            throw;
-        }
-        Diario.Anotar(Diario.Tipo.Info, $"{mundo}: conferi a cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} e ela está íntegra.");
-        return true;
+        var exame = Ronda.Examinar(copia.Arquivo, progresso, parar);
+        if (exame.Saude == Saude.SemResposta) throw new Falha(exame.Problema);
+        if (Deposito.Procurar(Ajustes.Destino, item.Pasta) is { } deposito)
+            try { Acervo.AnotarConferencia(Ajustes, deposito, copia, exame.Problema); }
+            catch (Exception e) when (Falha.Prevista(e)) { Diario.Anotar(Diario.Tipo.Aviso, $"Não consegui guardar o resultado da conferência. {e.Message}"); }   // a pessoa ainda vê a resposta
+        if (exame.Problema != "") Diario.Anotar(Diario.Tipo.Erro, $"{item.Nome}: a cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} não passou na conferência. {exame.Problema}");
+        else Diario.Anotar(Diario.Tipo.Info, $"{item.Nome}: conferi a cópia de {copia.Data:dd/MM/yyyy 'às' HH:mm} e ela está íntegra.");
+        return exame.Problema;
     });
 
     /// <summary>Muda a nota ou o "fixada" de uma cópia, com a trava, para não esbarrar em uma cópia em andamento.</summary>

@@ -14,9 +14,11 @@ public sealed record Copia
     public string Nota { get; init; } = "";
     public string Problema { get; init; } = "";      // preenchido se nem deu para abrir
     public Manifesto Manifesto { get; init; } = new();
+    public DateTime? Conferida { get; init; }        // quando foi relida depois de pronta, a pedido ou pela ronda
+    public string Estragada { get; init; } = "";     // preenchido se essa releitura achou um estrago
     public Momento? Momento { get; init; }           // até onde a pessoa tinha chegado; nada se o mundo não tem estatísticas
     public string Nome => Path.GetFileName(Arquivo);
-    public bool Boa => Problema == "" && !Manifesto.suspeita;
+    public bool Boa => Problema == "" && Estragada == "" && !Manifesto.suspeita;
 }
 
 /// <summary>A pasta onde ficam as cópias de um mundo.</summary>
@@ -72,6 +74,7 @@ public sealed class Deposito
     public List<Copia> Copias()
     {
         var notas = LerNotas();
+        var conferencias = LerConferencias();
         var copias = new List<Copia>();
         foreach (var (pasta, fixada) in new[] { (Pasta, false), (Path.Combine(Pasta, FormatoDaCopia.PastaDasFixadas), true) })
         {
@@ -84,6 +87,7 @@ public sealed class Deposito
                     Arquivo = arquivo, Data = data, Fixada = fixada,
                     Nota = notas.GetValueOrDefault(Path.GetFileName(arquivo), ""),
                 };
+                if (conferencias.GetValueOrDefault(copia.Nome) is { } vista) copia = copia with { Conferida = vista.quando, Estragada = vista.problema ?? "" };
                 try
                 {
                     var info = new FileInfo(arquivo);
@@ -131,14 +135,15 @@ public sealed class Deposito
     /// Guarda uma cópia nova. Ela é gravada com nome provisório e só vira .zip depois de relida e conferida;
     /// se algo falhar no caminho, não sobra nada. Devolve os dados da cópia já conferida.
     /// </summary>
-    public Manifesto Guardar(string nome, Action<string> gravar, IProgress<Progresso>? progresso = null, CancellationToken parar = default)
+    /// <param name="doDisco">Relê do disco de verdade. Não vale para a nuvem, cuja pasta pode ser um disco virtual.</param>
+    public Manifesto Guardar(string nome, Action<string> gravar, IProgress<Progresso>? progresso = null, CancellationToken parar = default, bool doDisco = true)
     {
         var final = Path.Combine(Pasta, nome);
         var parcial = final + Provisorio;
         try
         {
             gravar(parcial);
-            var manifesto = FormatoDaCopia.Conferir(parcial, progresso, parar);
+            var manifesto = FormatoDaCopia.Conferir(parcial, progresso, parar, doDisco: doDisco);
             File.Move(parcial, final);
             return manifesto;
         }
@@ -180,6 +185,25 @@ public sealed class Deposito
         var existentes = Copias().Select(c => c.Nome).ToHashSet();
         foreach (var velha in notas.Keys.Where(k => !existentes.Contains(k)).ToList()) notas.Remove(velha);
         Arquivos.GravarSeguro(ArquivoDasNotas, JsonSerializer.Serialize(notas, Arquivos.Json));
+    }
+
+    // Quando cada cópia foi relida e o que se achou. Fica junto delas, para valer também depois de formatar o PC.
+    sealed record Conferencia(DateTime quando, string? problema);
+    string ArquivoDasConferencias => Path.Combine(Pasta, "conferencias.json");
+
+    Dictionary<string, Conferencia?> LerConferencias()
+    {
+        try { return JsonSerializer.Deserialize<Dictionary<string, Conferencia?>>(File.ReadAllText(ArquivoDasConferencias)) ?? []; }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>Guarda o resultado de uma conferência. Problema vazio = a cópia está íntegra, e uma marca antiga sai.</summary>
+    public void AnotarConferencia(string nomeDaCopia, string problema, DateTime quando)
+    {
+        var existentes = Copias().Select(c => c.Nome).ToHashSet();
+        var todas = LerConferencias().Where(p => existentes.Contains(p.Key)).ToDictionary();
+        if (existentes.Contains(nomeDaCopia)) todas[nomeDaCopia] = new(quando, problema);
+        Arquivos.GravarSeguro(ArquivoDasConferencias, JsonSerializer.Serialize(todas, Arquivos.Json));
     }
 
     string ArquivoDaVolta => Path.Combine(Pasta, "voltou.json");
