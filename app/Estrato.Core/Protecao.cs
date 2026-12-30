@@ -11,7 +11,7 @@ public sealed record Resultado(Mundo Mundo, Situacao Situacao, string Texto)
     public string? Arquivo { get; init; }
     public string Aviso { get; init; } = "";       // algo que a pessoa precisa saber mesmo com a cópia feita
     public bool EmUso { get; init; }
-    public List<Copia> Sairam { get; init; } = [];  // cópias antigas que passaram do limite de dias
+    public List<Copia> Sairam { get; init; } = [];  // cópias antigas que passaram do limite
     public string FalhaExtra { get; init; } = "";  // a cópia principal está boa, a da nuvem não
 }
 
@@ -121,8 +121,8 @@ public sealed class Protecao(Ajustes ajustes, TimeProvider? tempo = null)
         if (podeLimpar)
         {
             espera.Recomecar();
-            if (deposito.PodeLimpar) foreach (var velha in Limpeza.Escolher(deposito.Copias(), Path.GetFileName(final), ajustes.DiasGuardados))
-                if (Arquivos.Apagar(velha.Arquivo) && velha.Data.Date != agora.Date) sairam.Add(velha);   // a do mesmo dia foi só substituída
+            if (deposito.PodeLimpar) foreach (var velha in Limpeza.Escolher(deposito.Copias(), Path.GetFileName(final), ajustes.DiasGuardados, ajustes.MinimoDeCopias()))
+                if (Arquivos.Apagar(velha.Arquivo) && (ajustes.GuardarTodas || velha.Data.Date != agora.Date)) sairam.Add(velha);   // com uma por dia, a do mesmo dia foi só substituída
         }
         var historia = ficha.Momento?.Desde(copias.FirstOrDefault(c => c.Momento is not null)?.Momento)?.Frase ?? "";
         return new(mundo, Situacao.Copiou, $"Cópia conferida, {Arquivos.Tamanho(new FileInfo(final).Length)}.{(historia == "" ? "" : $" Desde a anterior: {historia}.")}") { Arquivo = final, Aviso = aviso, Sairam = sairam };

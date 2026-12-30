@@ -44,6 +44,7 @@ Pronto. Depois disso, pode apagar o arquivo baixado: o programa se instala na su
 ### Quando uma cópia é feita e quanto tempo fica
 
 - **Uma por dia:** a nova substitui a do mesmo dia. Ficam os 5 últimos dias em que houve cópia; ao passar disso, a mais antiga é apagada.
+- **Todas do dia (opcional):** cada sessão deixa a sua cópia, em ordem, sem substituir a anterior. Ficam as 10 últimas de cada mundo, ou outro número, e sempre a última de cada um dos 5 últimos dias em que houve cópia. Assim, um dia com muitas sessões não apaga os anteriores. Ocupa mais espaço. Na nuvem continua uma por dia.
 - **Limite de tempo (opcional):** apaga também as cópias com mais de 30 dias, ou outro número. A última cópia boa de cada mundo fica sempre. Vem desligado, e só começa a apagar um dia depois de ligado.
 - **Aviso antes de diminuir:** se um limite menor for apagar cópias, o Estrato mostra quais são e pede a confirmação.
 - **Sessão com menos de 10 minutos ou mudança menor que 1 MB** não gera cópia, mas soma para a próxima.
@@ -72,6 +73,7 @@ Cada mundo tem uma pasta com o nome dele, e cada cópia é um arquivo `.zip` ali
 ## Cuidados
 
 - **A limpeza automática não usa a Lixeira.** Para garantir uma cópia, clique em **Fixar**. A cópia fixada também fica na nuvem, se já tiver sido enviada para lá, e ocupa espaço até você soltá-la.
+- **Se guardar todas as cópias do dia, não volte para uma versão anterior à 1.7.0.** Ela não conhece essa opção e, na cópia seguinte, deixaria só uma por dia.
 - **Guarde as cópias em outro disco.** O Estrato já sugere um, se houver, e avisa quando as duas coisas estão no mesmo.
 - **Depois de voltar no tempo**, o mundo trocado fica em `restauracao_de_saves`, ao lado da pasta `saves`, e ocupa espaço até você apagar.
 - **Versão nova:** os testes usam mundos fictícios. Mantenha uma cópia manual até confirmar com o seu jogo.

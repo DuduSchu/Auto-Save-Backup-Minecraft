@@ -6,8 +6,9 @@ namespace Estrato.Core;
 public sealed record Saida(string Mundo, Copia Copia, bool NaNuvem);
 
 /// <summary>
-/// Decide o que sai. Há duas regras: a dos dias com cópia, aplicada quando uma cópia nova fica pronta,
+/// Decide o que sai. Há duas regras: a da quantidade, aplicada quando uma cópia nova fica pronta,
 /// e a do tempo, opcional, conferida todo dia. As fixadas nunca saem.
+/// Na da quantidade, a pessoa escolhe: uma cópia por dia, ou todas as do dia até um número de cópias.
 /// </summary>
 public static class Limpeza
 {
@@ -15,15 +16,23 @@ public static class Limpeza
     /// Fica uma cópia boa por dia (a mais nova) nos últimos N dias com cópia.
     /// Dias sem jogar não contam. Cópias suspeitas não contam, para não empurrar as boas para fora.
     /// </summary>
-    public static List<Copia> Escolher(IReadOnlyList<Copia> copias, string nova, int dias)
+    /// <param name="minimo">Quem guarda todas as cópias do dia: as N boas mais novas ficam, sejam de que dia forem. Isto só
+    /// acrescenta à regra dos dias, nunca tira dela: um dia com muitas sessões não apaga os dias anteriores.</param>
+    public static List<Copia> Escolher(IReadOnlyList<Copia> copias, string nova, int dias, int minimo = 0)
     {
         var fila = copias.Where(c => !c.Fixada).OrderByDescending(c => c.Nome, StringComparer.Ordinal).ToList();
         // Há cópia "do futuro" (o relógio mudou?): não dá para confiar na ordem, então não apaga nada
         if (fila.Count == 0 || fila[0].Nome != nova || !fila[0].Boa) return [];
         var apagar = new List<Copia>();
         var vistos = new HashSet<DateTime>();
+        var boas = 0;
         foreach (var c in fila)
         {
+            if (boas < minimo)   // ainda dentro do número de cópias: fica, e o dia dela conta
+            {
+                if (c.Boa) { boas++; vistos.Add(c.Data.Date); }
+                continue;
+            }
             if (vistos.Count >= dias && !vistos.Contains(c.Data.Date)) { apagar.Add(c); continue; }
             if (!c.Boa) continue;
             if (!vistos.Add(c.Data.Date)) apagar.Add(c);
@@ -37,6 +46,18 @@ public static class Limpeza
     /// </summary>
     public static int DiasJaGuardados(string destino) =>
         Deposito.Listar(destino).Select(d => d.Datas(comFixadas: false).Select(x => x.Date).Distinct().Count()).DefaultIfEmpty().Max();
+
+    /// <summary>
+    /// Quantas cópias tem o mundo que mais tem, se algum guarda mais de uma boa no mesmo dia; 0 se fica só uma por dia.
+    /// Pelo mesmo motivo: recomeçar com "uma por dia" apagaria as outras.
+    /// </summary>
+    public static int CopiasJaGuardadas(string destino) =>
+        Deposito.Listar(destino).Select(d => d.Copias().Where(c => c.Boa && !c.Fixada).ToList())
+            .Where(boas => boas.GroupBy(c => c.Data.Date).Any(dia => dia.Count() > 1)).Select(boas => boas.Count).DefaultIfEmpty().Max();
+
+    /// <summary>Esta pasta tem mais de uma cópia do mesmo dia? Só pelos nomes, porque na nuvem abrir faria baixar.</summary>
+    public static bool VariasNoMesmoDia(string destino) =>
+        Deposito.Listar(destino).Any(d => d.Datas(comFixadas: false).GroupBy(x => x.Date).Any(dia => dia.Count() > 1));
 
     /// <summary>As cópias com mais de N dias. A última cópia boa fica sempre, por mais antiga que seja.</summary>
     public static List<Copia> Vencidas(IReadOnlyList<Copia> copias, int dias, DateTime agora)
@@ -56,9 +77,9 @@ public static class Limpeza
         foreach (var (deposito, copias, naNuvem) in Depositos(depois))
         {
             var nova = copias.FirstOrDefault(c => !c.Fixada)?.Nome ?? "";
-            var ativo = ativos.Any(p => Arquivos.MesmoCaminho(p, deposito.Origem));   // sem cópia nova, a regra dos dias não age
+            var ativo = ativos.Any(p => Arquivos.MesmoCaminho(p, deposito.Origem));   // sem cópia nova, a regra da quantidade não age
             HashSet<string> Saem(Ajustes a) =>
-                [.. (ativo ? Escolher(copias, nova, naNuvem ? a.DiasNoExtra : a.DiasGuardados) : []).Concat(Vencidas(copias, a.DiasDeIdade, agora)).Select(c => c.Arquivo)];
+                [.. (ativo ? (naNuvem ? Escolher(copias, nova, a.DiasNoExtra) : Escolher(copias, nova, a.DiasGuardados, a.MinimoDeCopias())) : []).Concat(Vencidas(copias, a.DiasDeIdade, agora)).Select(c => c.Arquivo)];
             var (ja, novas) = (Saem(antes), Saem(depois));
             saidas.AddRange(copias.Where(c => novas.Contains(c.Arquivo) && !ja.Contains(c.Arquivo)).Select(c => new Saida(Path.GetFileName(deposito.Pasta), c, naNuvem)));
         }

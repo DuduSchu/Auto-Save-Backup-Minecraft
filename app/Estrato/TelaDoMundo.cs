@@ -269,7 +269,7 @@ public sealed partial class TelaDoMundo : UserControl
         {
             await Tentar("Não consegui mudar a cópia", () => _central.Marcar(_item, c, fixar: !c.Fixada));
         });
-        ToolTip.SetTip(fixar, c.Fixada ? "A cópia volta a seguir a regra dos dias" : "Uma cópia fixada nunca é apagada pela limpeza");
+        ToolTip.SetTip(fixar, c.Fixada ? "A cópia volta a seguir o limite escolhido em Ajustes" : "Uma cópia fixada nunca é apagada pela limpeza");
         voltar.IsEnabled = novo.IsEnabled = conferir.IsEnabled = c.Condicao != Condicao.Ilegivel;
 
         var nota = new TextBox { Text = c.Nota, PlaceholderText = "Escreva uma nota, como \"antes de mexer na redstone\"", MaxLength = 120 }.Descrito("Nota da cópia");

@@ -535,6 +535,60 @@ public sealed partial class TestesDaJanela : IDisposable
     }, CancellationToken.None);
 
     [Fact]
+    public Task Escolher_entre_uma_por_dia_e_todas_do_dia() => Sessao.Dispatch<bool>(async () =>
+    {
+        var mundo = f.Mundo();
+        f.Ajustes.GuardarTodas = true;
+        for (var i = 1; i <= 3; i++)
+        {
+            Fabrica.Jogar(mundo, i);
+            f.Copiar();
+            Fabrica.Envelhecer(f.Copias().First(c => c.Data.Date == DateTime.Today), DateTime.Today.AddDays(-1).AddHours(9 + i));
+        }
+        f.Ajustes.GuardarTodas = false;
+        f.Ajustes.DestinoExtra = Path.Combine(f.Raiz, "nuvem");
+        var (janela, central) = await AbrirAjustes();
+        TelaDeAjustes Tela() => janela.GetVisualDescendants().OfType<TelaDeAjustes>().Single();
+        RadioButton Opcao(string t) => Tela().GetVisualDescendants().OfType<RadioButton>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == $"Cópias do mesmo dia: {t}");
+        bool Mostra(string t) => Textos(Tela()).Contains(t);
+        const string Pergunta = "2 cópias vão ser apagadas", NaNuvem = "Na nuvem fica uma cópia por dia, para não encher a sua conta.";
+        void Clica(string t) { var b = Opcao(t); b.IsChecked = true; Clicar(b); }
+
+        // Quem atualiza continua com uma por dia, e a tela não mostra o que não vale
+        Assert.True(Opcao("Uma por dia").IsChecked);
+        Assert.False(Mostra("Guardar as últimas"));
+        Fotografar(janela, "uma-por-dia");
+
+        // Guardar mais não pergunta nada
+        Clica("Todas do dia");
+        await Esperar(janela, () => central.Ajustes.GuardarTodas && Mostra("Guardar as últimas"));
+        Assert.DoesNotContain(Pergunta, Textos(janela));
+        Assert.True(Opcao("Todas do dia").IsChecked);
+        Assert.True(Tela().GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == NaNuvem).IsVisible);
+        Fotografar(janela, "todas-do-dia");
+
+        // O número de cópias muda sozinho, sem mexer no de dias
+        await Apertar(janela, Botao(Tela().GetVisualDescendants().OfType<CampoDeNumero>().ElementAt(2), "+"));
+        await Esperar(janela, () => central.Ajustes.CopiasGuardadas == 11);
+        Assert.Equal((5, 3), (central.Ajustes.DiasGuardados, central.Ajustes.DiasNoExtra));
+
+        // Voltar a uma por dia mostra o que sai; cancelar deixa como estava
+        Clica("Uma por dia");
+        await Esperar(janela, () => Textos(janela).Contains(Pergunta));
+        Fotografar(janela, "voltar-a-uma-por-dia");
+        Clicar(Botao(janela, "Cancelar"));
+        await Esperar(janela, () => !Textos(janela).Contains(Pergunta) && Opcao("Todas do dia").IsChecked == true);
+        Assert.True(central.Ajustes.GuardarTodas);
+        Clica("Uma por dia");
+        await Esperar(janela, () => Textos(janela).Contains(Pergunta));
+        Clicar(Botao(janela, "Guardar uma por dia"));
+        await Esperar(janela, () => !central.Ajustes.GuardarTodas && !Mostra("Guardar as últimas"));
+        Assert.Equal(3, f.Copias().Count);   // só sai na próxima cópia
+        janela.Close();
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
     public Task Primeira_abertura_e_aviso() => Sessao.Dispatch<bool>(async () =>
     {
         var janela = new JanelaPrincipal(new Central(Path.Combine(f.Raiz, "vazio")) { Sonda = new SemJogo() });
