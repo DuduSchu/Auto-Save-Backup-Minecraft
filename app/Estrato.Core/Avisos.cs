@@ -139,7 +139,7 @@ public sealed class Avisos(Diario diario)
                 if (motivo != Motivo.Manual && !r.EmUso) Falhou(r.Mundo.Pasta, $"{nome}: {r.Texto}");
                 break;
         }
-        foreach (var c in r.Sairam) diario.Anotar(Diario.Tipo.Info, $"{nome}: apaguei a cópia de {c.Data:dd/MM/yyyy 'às' HH:mm}, que passou do limite de dias.");
+        foreach (var c in r.Sairam) diario.Anotar(Diario.Tipo.Info, $"{nome}: apaguei a cópia de {c.Data:dd/MM/yyyy 'às' HH:mm}, que passou do limite.");
         if (r.FalhaExtra != "") diario.Anotar(Diario.Tipo.Erro, $"{nome}: está guardado no computador, mas não na nuvem. {r.FalhaExtra}");
     }
 

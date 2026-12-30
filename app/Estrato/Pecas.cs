@@ -122,7 +122,18 @@ public sealed class EscolhaDaNuvem : UserControl
             if (nova is null)
                 await _janela.Avisar($"Não achei o {nome} neste computador", $"Instale o aplicativo do {nome} para Windows, entre na sua conta e abra o Estrato de novo. Se ele já estiver instalado, clique em {Outra} e escolha a pasta dele.");
         }
-        if (nova is not null && nova != _pasta && await _mudou(nova)) _pasta = nova;
+        if (nova is null || nova == _pasta || !await AceitaUmaPorDia(nova)) return;
+        if (await _mudou(nova)) _pasta = nova;
+    }
+
+    // Uma pasta que já guardou todas as cópias do dia, usada como nuvem, perderia as repetidas: isso não pode ser surpresa
+    async Task<bool> AceitaUmaPorDia(string pasta)
+    {
+        bool varias;
+        try { varias = await Task.Run(() => Limpeza.VariasNoMesmoDia(pasta)); }
+        catch (Exception e) when (Falha.Prevista(e)) { return true; }   // quem vai usar a pasta também a lê, e explica o que houve
+        return !varias || await _janela.Perguntar("Usar esta pasta na nuvem?",
+            $"{pasta} já tem mais de uma cópia do mesmo dia. Na nuvem fica só uma por dia: as outras são apagadas quando a próxima cópia chegar lá, sem ir para a Lixeira. Para manter todas, escolha outra pasta.", "Usar assim mesmo", "perigo");
     }
 
     void Mostrar()

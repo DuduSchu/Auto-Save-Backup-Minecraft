@@ -53,12 +53,12 @@ Vigia            percebe que o jogo e o launcher fecharam
 |---|---|
 | Quais mundos e pastas entram | `Ajustes` (`EstaFora`, `PastasDeMundos`, `Destinos`) |
 | Mudar um ajuste, sem desfazer outra mudança | `Central.Mudar` |
-| Trocar de pasta sem perder os dias que já estão nela | `Ajustes.UsarPastas` |
+| Trocar de pasta sem perder as cópias que já estão nela | `Ajustes.UsarPastas` |
 | O que vai para a nuvem e o que sai de lá | `Espelho` |
 | Ler e gravar os arquivos pequenos ao lado das cópias | `Ficha` |
 | Como uma cópia está e a cor disso | `Copia.Condicao` e `Tema.CorDa` |
 | Quando pular uma cópia automática | `RegraDaEspera` |
-| Quais cópias antigas saem | `Limpeza` |
+| Quais cópias antigas saem | `Limpeza`. "Todas do dia" só acrescenta à regra de uma por dia: nunca apaga algo que ela guardaria |
 | Quando o mundo encolheu ou foi trocado | `Sumico`, que perdoa quem acabou de voltar no tempo (`Deposito.Voltou`) |
 | O que as camadas contam sobre o jogo | `Momento` e `Passagem` |
 | Como uma cópia nova é gravada com segurança | `Deposito.Guardar` |

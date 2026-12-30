@@ -122,6 +122,7 @@ public sealed class TestesDoAcervo : IDisposable
         a.Gravar(arquivo);
         using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(arquivo));
         Assert.Equal(["Configurado", "Fontes", "Destino", "DiasGuardados", "DiasDeIdade", "DestinoExtra", "DiasNoExtra", "MinutosMinimos",
-            "MudancaMinimaMB", "EsperarLauncher", "EsperaLauncherMinutos", "CopiaAutomatica", "MundosFora"], json.RootElement.EnumerateObject().Select(p => p.Name));
+            "MudancaMinimaMB", "EsperarLauncher", "EsperaLauncherMinutos", "CopiaAutomatica", "MundosFora",
+            "GuardarTodas", "CopiasGuardadas"], json.RootElement.EnumerateObject().Select(p => p.Name));
     }
 }

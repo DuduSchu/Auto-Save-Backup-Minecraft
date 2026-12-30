@@ -35,7 +35,7 @@ public sealed class TelaDeAjustes : UserControl
     }
 
     /// <summary>Como Mudar, mas antes mostra as cópias que passariam a sair e pede a confirmação.</summary>
-    async Task MudarLimite(Action<Ajustes> mudar, bool refazer = false)
+    async Task MudarLimite(Action<Ajustes> mudar, bool refazer = false, string sim = "Mudar o limite")
     {
         var (antes, depois) = (_central.Ajustes, _central.Ajustes.Clonar());
         mudar(depois);
@@ -47,7 +47,7 @@ public sealed class TelaDeAjustes : UserControl
             var lista = string.Join("\n", saidas.Take(Mostrar).Select(s => $"•  {s.Mundo}, {Quando(s.Copia.Data).ToLower(Aplicativo.Brasil)}{(s.NaNuvem ? " (na nuvem)" : "")}"));
             if (saidas.Count > Mostrar) lista += $"\n•  e mais {saidas.Count - Mostrar}";
             deu = await _janela.Perguntar(saidas.Count == 1 ? "1 cópia vai ser apagada" : $"{saidas.Count} cópias vão ser apagadas",
-                $"{lista}\n\nO que passa do novo limite sai na próxima limpeza, sem ir para a Lixeira. Para manter uma cópia, cancele e use o botão Fixar na tela do mundo.", "Mudar o limite", "perigo");
+                $"{lista}\n\nO que passa do novo limite sai na próxima limpeza, sem ir para a Lixeira. Para manter uma cópia, cancele e use o botão Fixar na tela do mundo.", sim, "perigo");
         }
         if (deu) await Mudar(mudar, refazer); else Montar();   // cancelou: volta a mostrar o que valia
     }
@@ -97,12 +97,34 @@ public sealed class TelaDeAjustes : UserControl
             ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12,
             Children = { Coluna(0, T("Pasta das cópias", 15), Caminho(a.Destino)), Botao("Trocar", TrocarDestino).Em(1) },
         },
-        Dias("Guardar os últimos", "dias com cópia", a.DiasGuardados, 365, (x, v) => x.DiasGuardados = v),
-        T("Fica uma cópia por dia, a mais nova. Ao passar do número, a mais antiga é apagada.", 14, Apagado),
+        QuantasPorDia(a),
+        !a.GuardarTodas ? null : Dias("Guardar as últimas", "cópias de cada mundo", a.CopiasGuardadas, 999, (x, v) => x.CopiasGuardadas = v),
+        !a.GuardarTodas ? null : T("Cada sessão deixa a sua cópia, em ordem, sem substituir a anterior. Ao passar do número, a mais antiga é apagada. Ocupa mais espaço.", 14, Apagado),
+        Dias(a.GuardarTodas ? "Manter também a última cópia dos últimos" : "Guardar os últimos", "dias com cópia", a.DiasGuardados, 365, (x, v) => x.DiasGuardados = v),
+        T(a.GuardarTodas ? "Assim, um dia com muitas sessões não apaga os dias anteriores, mesmo que passe um pouco do número de cópias."
+            : "Fica uma cópia por dia, a mais nova. Ao passar do número, a mais antiga é apagada.", 14, Apagado),
         Chave("Apagar também pelo tempo", a.DiasDeIdade > 0, v => MudarLimite(x => x.DiasDeIdade = v ? 30 : 0, refazer: true)),
         a.DiasDeIdade == 0 ? null : Dias("Apagar as cópias com mais de", "dias", a.DiasDeIdade, 3650, (x, v) => x.DiasDeIdade = v),
         a.DiasDeIdade == 0 ? null : T("Vale para todos os mundos, também na nuvem. A última cópia boa de cada um fica sempre.", 14, Apagado),
         T("As cópias fixadas nunca saem sozinhas, nem da nuvem.", 14, Apagado));
+
+    // Os dois jeitos de guardar ficam à vista, e só um vale por vez
+    Control QuantasPorDia(Ajustes a)
+    {
+        var opcoes = new WrapPanel { ItemSpacing = 4, LineSpacing = 4 };
+        foreach (var (texto, todas) in new[] { ("Uma por dia", false), ("Todas do dia", true) })
+        {
+            var b = new RadioButton { GroupName = "por dia", IsChecked = a.GuardarTodas == todas, Content = T(texto, 15) }.Descrito($"Cópias do mesmo dia: {texto}");
+            b.Classes.Add("linha");
+            b.Classes.Add("opcao");
+            b.Click += async (_, _) =>
+            {
+                if (_central.Ajustes.GuardarTodas != todas) await MudarLimite(x => x.GuardarTodas = todas, refazer: true, sim: todas ? "Guardar todas" : "Guardar uma por dia");
+            };
+            opcoes.Children.Add(b);
+        }
+        return Coluna(6, T("Quando você joga mais de uma vez no mesmo dia, guardar", 15), opcoes);
+    }
 
     async Task TrocarDestino()
     {
@@ -115,16 +137,18 @@ public sealed class TelaDeAjustes : UserControl
     Control BackupEmNuvem(Ajustes a)
     {
         var dias = Dias("Na nuvem, guardar os últimos", "dias com cópia", a.DiasNoExtra, 365, (x, v) => x.DiasNoExtra = v);
-        dias.IsVisible = a.DestinoExtra != "";
+        var umaPorDia = T("Na nuvem fica uma cópia por dia, para não encher a sua conta.", 14, Apagado);
+        void Mostrar(string pasta) => (dias.IsVisible, umaPorDia.IsVisible) = (pasta != "", pasta != "" && a.GuardarTodas);
+        Mostrar(a.DestinoExtra);
         return Parte("Backup em nuvem", "Uma segunda cópia, fora do computador.",
             new EscolhaDaNuvem(_janela, a.DestinoExtra, async pasta =>
             {
                 var antes = _central.Ajustes.DiasNoExtra;
                 var deu = await Mudar(() => Task.Run(() => Ajustes.UsarPastas(nuvem: pasta)));
-                if (deu) dias.IsVisible = pasta != "";
+                if (deu) Mostrar(pasta);
                 if (deu && antes != _central.Ajustes.DiasNoExtra) Montar();   // a pasta já tinha mais dias: mostra o número novo
                 return deu;
-            }), dias);
+            }), dias, umaPorDia);
     }
 
     // Cada launcher com os mundos dele logo abaixo

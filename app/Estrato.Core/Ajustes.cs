@@ -30,6 +30,8 @@ public sealed class Ajustes
     public double EsperaLauncherMinutos { get; set; }   // 0 = sem limite
     public bool CopiaAutomatica { get; set; } = true;
     public List<string> MundosFora { get; set; } = [];  // pastas que a pessoa tirou da proteção
+    public bool GuardarTodas { get; set; }              // falso = fica uma cópia por dia; verdadeiro = ficam todas as do dia
+    public int CopiasGuardadas { get; set; } = 10;      // quantas ficam por mundo quando guarda todas
 
     /// <summary>A pasta do usuário do Windows (C:\Users\nome). Não é uma escolha nem vai para o arquivo; só os testes trocam.</summary>
     [JsonIgnore] public string Perfil { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -46,21 +48,26 @@ public sealed class Ajustes
     public IEnumerable<string> PastasDeMundos(bool todas = false) =>
         Fontes.Where(f => todas || f.Ativa).SelectMany(f => Arquivos.Expandir(f.Caminho));
 
+    /// <summary>Quantas cópias a limpeza deixa na pasta principal, mesmo que sejam do mesmo dia; 0 = vale só a regra dos dias.</summary>
+    public int MinimoDeCopias() => GuardarTodas ? CopiasGuardadas : 0;
+
     /// <summary>Onde há cópias: a pasta principal e, se escolhida, a da nuvem.</summary>
     public IEnumerable<string> Destinos() => new[] { Destino, DestinoExtra }.Where(d => d != "");
 
     /// <summary>
     /// Passa a usar estas pastas (nada = fica a que está). Uma pasta que já tem cópias mantém pelo menos os dias que
-    /// estão lá: escolher não pode apagar nenhuma. Lê o disco antes de devolver a mudança; se não conseguir ler, nada muda.
+    /// estão lá, e uma com várias cópias do mesmo dia liga "guardar todas": escolher não pode apagar nenhuma. Lê o disco antes de devolver a mudança; se não conseguir ler, nada muda.
     /// </summary>
     public static Action<Ajustes> UsarPastas(string? destino = null, string? nuvem = null)
     {
         int Ja(string? pasta) => pasta is null or "" ? 0 : Limpeza.DiasJaGuardados(pasta);
         var (dias, naNuvem) = (Ja(destino), Ja(nuvem));
+        var copias = destino is null or "" ? 0 : Limpeza.CopiasJaGuardadas(destino);
         return a =>
         {
             (a.Destino, a.DestinoExtra) = (destino ?? a.Destino, nuvem ?? a.DestinoExtra);
             (a.DiasGuardados, a.DiasNoExtra) = (Math.Max(a.DiasGuardados, dias), Math.Max(a.DiasNoExtra, naNuvem));
+            if (copias > 0) (a.GuardarTodas, a.CopiasGuardadas) = (true, Math.Max(a.CopiasGuardadas, copias));
         };
     }
 
@@ -92,6 +99,7 @@ public sealed class Ajustes
         if (DestinoExtra != "" && !CaminhoCompleto(DestinoExtra))
             throw new Falha("A pasta do backup em nuvem precisa do caminho completo, com a letra do disco.", TipoDeFalha.Configuracao);
         if (DiasGuardados < 1 || DiasNoExtra < 1 || DiasDeIdade < 0) throw new Falha("Guarde cópias de pelo menos 1 dia.", TipoDeFalha.Configuracao);
+        if (CopiasGuardadas < 1) throw new Falha("Guarde pelo menos 1 cópia de cada mundo.", TipoDeFalha.Configuracao);
         var destinos = Destinos().Select(d => Arquivos.CaminhoReal(d)).ToList();
         if (destinos.Count == 2 && Arquivos.MesmoCaminho(destinos[0], destinos[1]))
             throw new Falha("A pasta do backup em nuvem é a mesma da pasta das cópias. Escolha outro lugar.", TipoDeFalha.Configuracao);
