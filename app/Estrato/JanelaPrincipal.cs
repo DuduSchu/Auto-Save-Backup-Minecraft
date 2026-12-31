@@ -19,7 +19,7 @@ public sealed class JanelaPrincipal : Window
     readonly TextBlock _etapa = T("", 14);
     readonly ProgressBar _barra = new() { MinHeight = 8, Height = 8, CornerRadius = new CornerRadius(0), Foreground = Cobre, Background = Lateral };
     readonly TextBlock _estado = T("", 14, Apagado);
-    readonly Button _jaCopia;
+    readonly Button _jaCopia, _deuRuim;
     readonly DispatcherTimer _relogio = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly Action _mudou, _diario;
     readonly Action<Progresso?> _andou;
@@ -35,6 +35,9 @@ public sealed class JanelaPrincipal : Window
             ("Estrato", 1180, 780, 940, 620, Fundo, Aplicativo.Icone, Leitura, 15);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         _jaCopia = Botao("Copiar sem esperar", () => _central.Vigia?.TentarAgora());
+
+        _deuRuim = Botao("Deu ruim!", () => Aplicativo.DeuRuim(_central));
+        ToolTip.SetTip(_deuRuim, "Fixa a última cópia boa do mundo aberto e, quando o jogo fechar, pergunta se você quer voltar para ela");
 
         _andamento.Child = new Grid
         {
@@ -73,7 +76,7 @@ public sealed class JanelaPrincipal : Window
         Button Menu(string texto, string onde) => Botao(texto, () => Ir(onde));
         var lateral = new DockPanel { Margin = new Thickness(14, 16) };
         var baixo = Coluna(12,
-            Coluna(8, _estado, _jaCopia),
+            Coluna(8, _estado, _jaCopia, _deuRuim),
             Linha(8, Menu("Diário", "diario"), Menu("Ajustes", "ajustes")));
         DockPanel.SetDock(baixo, Dock.Bottom);
         var marca = Titulo("Estrato", 26).Margem(8, 0, 0, 14);
@@ -113,7 +116,11 @@ public sealed class JanelaPrincipal : Window
         catch (Exception e) when (Falha.Prevista(e)) { if (_onde == "mundo") _tela.Content = Vazio("Não consegui ler os mundos", e.Message); return; }
         if (rodada != _rodada) return;   // já há uma leitura mais nova
         var retrato = Retrato(itens);
-        if (retrato == _mostrado && (_onde != "mundo" || _tela.Content is TelaDoMundo)) return;
+        if (retrato == _mostrado && (_onde != "mundo" || _tela.Content is TelaDoMundo))
+        {
+            if (_onde == "mundo") _ = ((TelaDoMundo)_tela.Content!).MedirFundo();   // o espaço no disco muda mesmo sem cópia nova
+            return;
+        }
         _mostrado = retrato;
         // O mundo que voltou depois de formatar o PC pode ter mudado de pasta: continua nele, pelo nome
         if (!itens.Any(i => i.Pasta == _escolhido))
@@ -152,11 +159,36 @@ public sealed class JanelaPrincipal : Window
     static string Retrato(List<ItemDaLista> itens) => string.Join('\n', itens.Select(i =>
         $"{DateTime.Today:d}|{i.Pasta}|{i.Protecao}|{i.NoJogo}|{i.Ficha}|{Restauracao.UltimoGuardado(i.Pasta)}|{string.Join(';', i.Copias.Select(c => c.ToString()))}"));
 
-    void MostrarMundo(ItemDaLista item)
+    TelaDoMundo MostrarMundo(ItemDaLista item, string? camada = null)
     {
         var antiga = _tela.Content as TelaDoMundo;
-        _tela.Content = antiga?.Pasta == item.Pasta
-            ? new TelaDoMundo(_central, this, item, antiga.Entregar()) : new TelaDoMundo(_central, this, item);
+        if (camada is not null) antiga?.GuardarNota(camada);   // a pessoa vai ser levada para outra camada no meio do que escrevia
+        var vista = antiga?.Pasta == item.Pasta ? antiga.Entregar() : null;
+        var nova = new TelaDoMundo(_central, this, item, vista, camada);
+        _tela.Content = nova;
+        return nova;
+    }
+
+    readonly Dictionary<string, CancellationTokenSource> _ofertas = new(StringComparer.OrdinalIgnoreCase);   // a última pergunta de cada mundo
+
+    /// <summary>O jogo fechou depois de um "Deu ruim!": abre o mundo na cópia fixada e pergunta se é para voltar.</summary>
+    public async Task OferecerVolta(Socorro s)
+    {
+        // Se a pergunta anterior deste mundo ainda está sem resposta, a nova fica no lugar dela
+        if (_ofertas.TryGetValue(s.Mundo, out var anterior)) anterior.Cancel();
+        var desistir = _ofertas[s.Mundo] = new();
+        List<ItemDaLista> itens = [];
+        if (!await Tentar("Não consegui olhar as cópias", async () => itens = await _central.Listar(), mesmoOcupado: true)) return;
+        var item = itens.FirstOrDefault(i => Arquivos.MesmoCaminho(i.Pasta, s.Mundo));
+        if (item?.Copias.FirstOrDefault(c => c.Nome == s.Copia && c.Legivel) is not { } copia)
+        {
+            await Avisar("Não achei a cópia que fixei", $"Era a de {DiaEHora(s.Data)}, do mundo {s.Nome}. Se o disco das cópias estiver desligado, conecte-o e escolha a cópia na tela do mundo.");
+            return;
+        }
+        _escolhido = item.Pasta;
+        var tela = MostrarMundo(item, copia.Nome);
+        Ir("mundo");
+        await tela.Voltar(copia, $"Você avisou que algo deu ruim em {item.Titulo}. ", mesmoOcupado: true, desistir.Token);   // a cópia automática pode começar enquanto a pessoa lê
     }
 
     static (string, IBrush) Situacao(ItemDaLista i) => i.Protecao switch
@@ -191,6 +223,7 @@ public sealed class JanelaPrincipal : Window
             Estado.TentandoDeNovo => "A última tentativa não deu certo. Vou tentar de novo sozinho.",
             _ => "Vigiando. Pode jogar, a cópia é feita quando você fechar.",
         };
+        _deuRuim.IsVisible = a.CopiaAutomatica && estado == Estado.Jogando;
         _jaCopia.IsVisible = a.CopiaAutomatica && estado is Estado.EsperandoLauncher or Estado.TentandoDeNovo;
     }
 
@@ -206,7 +239,10 @@ public sealed class JanelaPrincipal : Window
     // ---------- Perguntas e avisos por cima da janela ----------
 
     /// <summary>Pergunta com um botão de confirmar e outro de cancelar. Esc cancela.</summary>
-    public Task<bool> Perguntar(string titulo, string texto, string confirmar, string classe = "copiar") => Cartao(titulo, texto, confirmar, classe, "Cancelar");
+    /// <param name="inesperada">Aparece sem a pessoa ter clicado em nada: o Enter de quem estava digitando não pode confirmar.</param>
+    /// <param name="desistir">Fecha a pergunta sem resposta, como se a pessoa cancelasse.</param>
+    public Task<bool> Perguntar(string titulo, string texto, string confirmar, string classe = "copiar", bool inesperada = false, CancellationToken desistir = default) =>
+        Cartao(titulo, texto, confirmar, classe, "Cancelar", focarNao: inesperada, desistir: desistir);
 
     public Task Avisar(string titulo, string texto) => Cartao(titulo, texto, "Entendi", "", null);
 
@@ -256,17 +292,25 @@ public sealed class JanelaPrincipal : Window
 
     readonly SemaphoreSlim _umCartao = new(1);   // dois avisos ao mesmo tempo aparecem um depois do outro
 
-    async Task<bool> Cartao(string titulo, string texto, string sim, string classe, string? nao, Control? extra = null, Control? foco = null, Action<Button>? preparar = null)
+    async Task<bool> Cartao(string titulo, string texto, string sim, string classe, string? nao, Control? extra = null, Control? foco = null, Action<Button>? preparar = null,
+        bool focarNao = false, CancellationToken desistir = default)
     {
-        await _umCartao.WaitAsync();
-        try { return await MostrarCartao(titulo, texto, sim, classe, nao, extra, foco, preparar); }
+        try { await _umCartao.WaitAsync(desistir); }
+        catch (OperationCanceledException) { return false; }
+        try { return await MostrarCartao(titulo, texto, sim, classe, nao, extra, foco, preparar, focarNao || classe == "perigo", desistir); }
         finally { _umCartao.Release(); }
     }
 
-    Task<bool> MostrarCartao(string titulo, string texto, string sim, string classe, string? nao, Control? extra, Control? foco, Action<Button>? preparar)
+    Task<bool> MostrarCartao(string titulo, string texto, string sim, string classe, string? nao, Control? extra, Control? foco, Action<Button>? preparar, bool focarNao, CancellationToken desistir)
     {
         var resposta = new TaskCompletionSource<bool>();
-        void Fechar(bool r) { _sobre.IsVisible = false; _sobre.Children.Clear(); resposta.TrySetResult(r); }
+        void Fechar(bool r)
+        {
+            if (resposta.Task.IsCompleted) return;   // já respondido: o que está na tela agora é outro cartão
+            _sobre.IsVisible = false;
+            _sobre.Children.Clear();
+            resposta.TrySetResult(r);
+        }
         var bSim = Botao(sim, () => Fechar(true), classe);
         var bNao = nao is null ? null : Botao(nao, () => Fechar(false));
         (nao is null ? bSim : bNao!).IsCancel = true;
@@ -278,9 +322,10 @@ public sealed class JanelaPrincipal : Window
         _sobre.Children.Clear();
         _sobre.Children.Add(caixa);
         _sobre.IsVisible = true;
-        var primeiro = foco ?? (classe == "perigo" ? bNao! : bSim);   // Enter sem querer não pode apagar nada
+        var primeiro = foco ?? (focarNao ? bNao! : bSim);   // Enter sem querer não pode apagar nem trocar nada
         primeiro.AttachedToVisualTree += (_, _) => primeiro.Focus();
         primeiro.Focus();
+        desistir.Register(() => Fechar(false));   // quem desiste é sempre a própria janela
         return resposta.Task;
     }
 

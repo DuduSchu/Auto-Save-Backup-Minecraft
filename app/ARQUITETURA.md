@@ -45,6 +45,8 @@ Vigia            percebe que o jogo e o launcher fecharam
 | **Panorama** | O resumo do ícone ao lado do relógio: tudo guardado ou o que falta. |
 | **Momento** | Até onde a pessoa chegou no mundo: tempo de jogo, mortes e conquistas. Vem dos arquivos do jogo, no mundo ou dentro da cópia. |
 | **Passagem** | O que aconteceu entre dois momentos, já em palavras. |
+| **Socorro** | O pedido feito com o botão "Deu ruim!": a cópia fixada com o jogo aberto, para oferecer quando ele fechar. Fica em `socorro.json`, para sobreviver a uma queda de luz. |
+| **Paradeiro** | Onde está o disco das cópias: no lugar, em outra letra, fora, ou com outro disco na letra dele. |
 | **Acervo** | Os mundos do jogo junto com todas as cópias, como a janela mostra. |
 
 ## Cada regra mora em um lugar só
@@ -63,7 +65,9 @@ Vigia            percebe que o jogo e o launcher fecharam
 | O que as camadas contam sobre o jogo | `Momento` e `Passagem` |
 | Como uma cópia nova é gravada com segurança | `Deposito.Guardar` |
 | O que há dentro do zip | `FormatoDaCopia` |
-| Disco desligado ou sem espaço | `Discos` |
+| Disco desligado ou sem espaço, e quantas cópias ainda cabem | `Discos` |
+| Reconhecer o disco das cópias em outra letra | `DiscoDasCopias` (a regra) e `Central.ProcurarDiscos` (a troca) |
+| Qual mundo e qual cópia o "Deu ruim!" escolhe | `Socorro` |
 | A lista de mundos, fixar, anotar e excluir | `Acervo` |
 | Onde um mundo fica neste computador e quais podem voltar | `Reencontro` |
 | Ler do disco, e não da memória do Windows | `LeituraDoDisco` |
@@ -79,6 +83,8 @@ Vigia            percebe que o jogo e o launcher fecharam
 - **Nada vira `.zip` sem ser relido e conferido.** Toda cópia nova passa por `Deposito.Guardar`.
 - **O formato do zip é o mesmo da ferramenta em PowerShell.** Um programa lê as cópias do outro, e `TestesDeConvivencia` confere isso no Windows.
 - **O reencontro nunca troca um mundo por outro.** Só grava em pasta de mundos conhecida, e com o nome livre.
+- **O disco das cópias só muda de endereço com certeza:** o mesmo número de série, cópias na mesma pasta e um único candidato.
+- **"Deu ruim!" nunca troca o mundo sozinho.** Só fixa a cópia; voltar passa sempre pela pergunta.
 - **Só é estrago se a leitura falhar duas vezes** com o arquivo no lugar e o disco ligado.
 - **Não conseguir ler não é o mesmo que estar vazio.** Uma ficha sem resposta não é regravada, e sem as conferências a limpeza não apaga nada.
 - **Os nomes no `ajustes.json` ficam como estão**, para uma atualização não perder as escolhas da pessoa.

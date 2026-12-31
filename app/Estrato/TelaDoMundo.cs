@@ -23,6 +23,8 @@ public sealed partial class TelaDoMundo : UserControl
     Rascunho? _rascunho, _aCaminho; // a nota que veio da tela anterior e ainda não voltou para o campo; a que está sendo gravada
     Action<string, string>? _naoGravou;   // a nota desta cópia não foi gravada: o que vale no disco ainda é este texto
     bool _naFila, _esperando;       // a nota espera outra operação terminar; um clique já espera pela nota
+    Func<Task>? _anotar;            // grava a nota que está no campo
+    bool _pedida;                   // o Estrato trouxe a pessoa para esta camada: fica nela, mesmo se surgir outra mais nova
     bool _entregue;                 // outra tela assumiu o que estava sendo escrito aqui
     CancellationTokenSource _lendo = new();
 
@@ -34,7 +36,7 @@ public sealed partial class TelaDoMundo : UserControl
 
     /// <summary>O que a pessoa estava vendo e escrevendo, para continuar igual quando a tela é refeita.</summary>
     /// <param name="Camada">A camada escolhida; nada se for a mais nova, para a tela acompanhar quando surgir outra.</param>
-    public sealed record Vista(string? Camada, Dimensao Dimensao, Lugar? Lugar, string Coordenadas, bool FocoNasCoordenadas, Rascunho? Nota, Rascunho? ACaminho, Task<bool> Anotando);
+    public sealed record Vista(string? Camada, Dimensao Dimensao, Lugar? Lugar, string Coordenadas, bool FocoNasCoordenadas, Rascunho? Nota, Rascunho? ACaminho, Task<bool> Anotando, bool Pedida);
 
     /// <summary>Passa adiante o que a pessoa via. Depois disso esta tela não grava mais nada: quem recebe continua a nota.</summary>
     public Vista Entregar()
@@ -42,13 +44,18 @@ public sealed partial class TelaDoMundo : UserControl
         // Uma nota pela metade segura a camada dela, mesmo se surgir outra mais nova. Sem cópias na tela (o disco desligou), espera elas voltarem.
         var agora = _escrevendo?.Invoke() ?? (_item.Copias.Count == 0 ? _rascunho : null);
         _entregue = true;
-        return new(agora is not null ? agora.Copia : Escolhida == _item.Copias.FirstOrDefault()?.Nome ? null : Escolhida, _dimensao, Marcado, _coordenadas.Text ?? "", _coordenadas.IsFocused, agora ?? _rascunho, _aCaminho, _anotando);
+        return new(agora is not null ? agora.Copia : !_pedida && Escolhida == _item.Copias.FirstOrDefault()?.Nome ? null : Escolhida, _dimensao, Marcado, _coordenadas.Text ?? "", _coordenadas.IsFocused, agora ?? _rascunho, _aCaminho, _anotando, _pedida);
     }
 
-    public TelaDoMundo(Central central, JanelaPrincipal janela, ItemDaLista item, Vista? vista = null)
+    /// <summary>Grava a nota que está sendo escrita, se ela não for desta camada.</summary>
+    public void GuardarNota(string camada) { if (Escolhida != camada) _ = _anotar?.Invoke(); }
+
+    public TelaDoMundo(Central central, JanelaPrincipal janela, ItemDaLista item, Vista? vista = null, string? camada = null)
     {
         (_central, _janela, _item) = (central, janela, item);
-        Escolhida = item.Copias.Any(c => c.Nome == vista?.Camada) ? vista!.Camada : item.Copias.FirstOrDefault()?.Nome;
+        _pedida = camada is not null || vista?.Pedida == true;
+        camada ??= vista?.Camada;
+        Escolhida = item.Copias.Any(c => c.Nome == camada) ? camada : item.Copias.FirstOrDefault()?.Nome;
         (_dimensao, _coordenadas.Text, _rascunho, _anotando) = (vista?.Dimensao ?? Dimensao.Superficie, vista?.Coordenadas ?? "", vista?.Nota, vista?.Anotando ?? _anotando);
         if (vista?.FocoNasCoordenadas == true)
             _coordenadas.AttachedToVisualTree += (_, _) => { _coordenadas.Focus(); _coordenadas.CaretIndex = _coordenadas.Text!.Length; };
@@ -60,7 +67,7 @@ public sealed partial class TelaDoMundo : UserControl
             Children = { new ScrollViewer { Content = Camadas() }, new ScrollViewer { Content = Coluna(18, _detalhe, QuadroDoMapa()).Margem(0, 0, 14, 0) }.Em(1) },
         };
         Content = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 22, Margin = new Thickness(28, 24, 28, 20), Children = { Cabecalho(), corpo.Em(0, 1) } };
-        if (item.Copias.Count > 0) { MostrarDetalhe(); _ = LerMapa(); if (vista?.Lugar is { } lugar) _ = Marcar(lugar, digitado: true); }
+        if (item.Copias.Count > 0) { MostrarDetalhe(); _ = LerMapa(); _ = MedirFundo(); if (vista?.Lugar is { } lugar) _ = Marcar(lugar, digitado: true); }
         DetachedFromVisualTree += (_, _) => { _lendo.Cancel(); _comparando.Cancel(); };
     }
 
@@ -146,7 +153,7 @@ public sealed partial class TelaDoMundo : UserControl
 
     // O clique em um botão tira a pessoa do campo da nota, e a nota começa a ser gravada. É rápido: espera por ela em vez
     // de dizer que o programa está ocupado. Se a nota está na fila de outra operação, a resposta é essa mesma, e na hora.
-    async Task<bool> Tentar(string falhou, Func<Task> acao)
+    async Task<bool> Tentar(string falhou, Func<Task> acao, bool mesmoOcupado = false)
     {
         if (_esperando) return false;
         if (!_anotando.IsCompleted && !_naFila)
@@ -155,7 +162,7 @@ public sealed partial class TelaDoMundo : UserControl
             await Task.WhenAny(_anotando, Task.Delay(5000));
             _esperando = false;
         }
-        return await _janela.Tentar(falhou, acao);
+        return await _janela.Tentar(falhou, acao, mesmoOcupado);
     }
 
     // ---------- As camadas ----------
@@ -180,13 +187,39 @@ public sealed partial class TelaDoMundo : UserControl
             }.Descrito($"Cópia de {Quando(c.Data)}. {extra}");
             b.Classes.Add("linha");
             b.Classes.Add("camada");
-            b.Click += (_, _) => { Escolhida = c.Nome; MostrarDetalhe(); _ = LerMapa(); };
+            b.Click += (_, _) => { (Escolhida, _pedida) = (c.Nome, false); MostrarDetalhe(); _ = LerMapa(); };
             _faixas.Add((c, b, camada, tituloDaFaixa, textoDaFaixa));
             lista.Children.Add(b);
         }
+        lista.Children.Add(_fundo.Margem(0, 10, 0, 0));
         lista.Children.Add(_aoLado.Margem(0, 14, 0, 0));
         return lista;
     }
+
+    readonly TextBlock _fundo = new() { FontSize = 13, Foreground = Apagado, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    long? _tamanhoDoMundo;   // medido uma vez por tela; o que muda a toda hora é o espaço livre
+
+    /// <summary>O fundo da mina: embaixo da última camada, quantas ainda cabem no disco. Sem certeza, não mostra nada.</summary>
+    public async Task MedirFundo()
+    {
+        if (!_item.NoJogo || _item.Copias.FirstOrDefault(c => c.Legivel) is not { } nova) return;   // o que saiu do jogo não ganha camadas
+        long? cabem = null;
+        try
+        {
+            cabem = await Task.Run(() => Discos.Livre(nova.Arquivo) is { } livre
+                ? Discos.Cabem(livre, _tamanhoDoMundo ??= Inventario.De(_item.Pasta).Total, nova.Tamanho) : (long?)null);
+        }
+        catch (Exception e) when (Falha.Prevista(e)) { }   // o jogo pode estar mexendo nos arquivos
+        _fundo.IsVisible = cabem is not null;
+        if (cabem is not { } n) return;
+        var disco = Discos.NoDisco(nova.Arquivo);
+        _fundo.Foreground = n <= PoucasCamadas ? Ouro : Apagado;
+        _fundo.Text = n == 0 ? $"Não cabe outra camada {disco}. Libere espaço, ou a próxima cópia não será feita."
+            : n <= PoucasCamadas ? $"Só {(n == 1 ? "cabe mais 1 camada" : $"cabem mais {n} camadas")} como a mais nova {disco}. Libere espaço, ou guarde menos cópias em Ajustes."
+            : $"Cabem mais {(n > 9999 ? "de 9.999" : $"{n:N0}")} camadas como a mais nova {disco}.";
+    }
+
+    const int PoucasCamadas = 3;
 
     static TextBlock TituloDaFaixa(string texto) => new() { Text = texto, FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Texto };
     static TextBlock TextoDaFaixa(string texto, IBrush? cor = null) =>
@@ -300,6 +333,7 @@ public sealed partial class TelaDoMundo : UserControl
                 return false;
             }
         }
+        _anotar = Anotar;
         nota.LostFocus += async (_, _) => await Anotar();
         nota.KeyDown += async (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) await Anotar(); };
 
@@ -332,20 +366,22 @@ public sealed partial class TelaDoMundo : UserControl
         }, 14);
     }
 
-    async Task Voltar(Copia c)
+    /// <param name="antes">Começa a pergunta, para quem chegou aqui sem ter clicado em Voltar.</param>
+    /// <param name="mesmoOcupado">Se houver uma cópia em andamento, espera a vez em vez de desistir.</param>
+    public async Task Voltar(Copia c, string antes = "", bool mesmoOcupado = false, CancellationToken desistir = default)
     {
         // Mundo de outra instalação do Windows, e aqui já há um com o mesmo nome: volta com outro nome, sem trocar nada
         var ocupado = false;
         var ajustes = _central.Ajustes;
-        if (!Existe && !await Tentar("O mundo não foi trazido", async () => ocupado = await Task.Run(() => Reencontro.NomeOcupado(c.Arquivo, ajustes)))) return;
+        if (!Existe && !await Tentar("O mundo não foi trazido", async () => ocupado = await Task.Run(() => Reencontro.NomeOcupado(c.Arquivo, ajustes)), mesmoOcupado)) return;
         if (ocupado) { await ComoNovo(c, $"Já existe outro mundo chamado {_item.Nome} aqui. Dê outro nome a este. "); return; }
         var perda = _item.Ficha.Momento?.Desde(c.Momento)?.Perda ?? "";
-        var texto = Existe
+        var texto = antes + (Existe
             ? $"O mundo volta a ser como era {NaFrase(c.Data)}. {(perda == "" ? "" : $"Você deixa para trás {perda}. ")}O que você tem hoje não é apagado: fica guardado e dá para desfazer."
-            : $"O mundo volta para o jogo como era {NaFrase(c.Data)}.";
+            : $"O mundo volta para o jogo como era {NaFrase(c.Data)}.");
         if (c.Condicao == Condicao.Estragada) texto += "\n\nEsta cópia não passou na conferência e pode não abrir. Se houver outra, prefira a outra. Se ela não puder ser usada, o mundo de hoje não é trocado.";
         else if (c.Suspeita) texto += "\n\nEsta cópia está marcada como suspeita. Se houver outra, prefira a outra.";
-        if (!await _janela.Perguntar(Existe ? "Voltar para esta cópia?" : "Trazer o mundo de volta?", texto, Existe ? "Voltar" : "Trazer de volta", "voltar")) return;
+        if (!await _janela.Perguntar(Existe ? "Voltar para esta cópia?" : "Trazer o mundo de volta?", texto, Existe ? "Voltar" : "Trazer de volta", "voltar", inesperada: antes != "", desistir)) return;
         await Tentar("O mundo não foi trocado", async () =>
         {
             var guardado = await _central.Restaurar(c, _item.Nome);
@@ -354,7 +390,7 @@ public sealed partial class TelaDoMundo : UserControl
             if (Existe && versao != "" && c.Manifesto.versao_dos_dados < _item.Ficha.VersaoDosDados)
                 pronto += $"\n\nEsta cópia é da versão {versao}, mais antiga que a do mundo trocado. No launcher, escolha a {versao} antes de abrir. Em uma versão mais nova, o jogo atualiza o mundo outra vez.";
             await _janela.Avisar("Pronto, pode jogar", pronto);
-        });
+        }, mesmoOcupado);
     }
 
     async Task Excluir(Copia c)

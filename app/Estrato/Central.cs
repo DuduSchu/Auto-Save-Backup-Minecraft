@@ -10,6 +10,9 @@ public sealed class Central
     readonly Lock _gravando = new();   // só quem muda os ajustes espera; ler nunca espera pelo disco
     volatile Ajustes _ajustes;
     CancellationTokenSource? _parar;
+    readonly DiscoDasCopias _discos;
+    readonly Ficha<List<Socorro>> _socorro;
+    readonly List<Socorro> _pendentes;   // os pedidos de socorro que esperam o jogo fechar, um por mundo
 
     public Diario Diario { get; }
     public Avisos Avisos { get; }
@@ -22,12 +25,16 @@ public sealed class Central
 
     public event Action? Mudou;                          // a lista de mundos ou os ajustes mudaram
     public event Action<Progresso?>? Andou;              // nada = terminou
+    public event Action<Socorro>? Socorreu;              // o jogo fechou depois de um "Deu ruim!": hora de oferecer a volta
 
-    public Central(string dados)
+    public Central(string dados, Func<IReadOnlyList<Volume>>? volumes = null)
     {
         _dados = dados;
         Diario = new Diario(Path.Combine(dados, "diario.log"));
         Avisos = new Avisos(Diario);
+        _discos = new(Path.Combine(dados, "discos.json"), volumes);
+        _socorro = new(Path.Combine(dados, "socorro.json"));
+        _pendentes = [.. (_socorro.Ou([]) ?? []).Where(s => s is { Mundo: not null, Nome: not null, Copia: not null })];   // o PC pode ter desligado antes de o jogo fechar
         _ajustes = Ajustes.Ler(Path.Combine(dados, "ajustes.json"));
         if (_ajustes.Configurado) Launchers.Completar(_ajustes);
     }
@@ -89,7 +96,10 @@ public sealed class Central
             catch (Exception e) when (Falha.Prevista(e)) { }   // só libera espaço; tenta de novo na próxima vez
             while (true)
             {
+                ProcurarDiscosDeVezEmQuando();
+                OferecerSocorro();   // antes da vigia, que pode passar minutos copiando
                 if (Ajustes is { Configurado: true, CopiaAutomatica: true }) Vigia.Passo();
+                else Vigia.Descansar();
                 LimparPorTempo();
                 Thread.Sleep(5000);
             }
@@ -112,6 +122,127 @@ public sealed class Central
             Mudou?.Invoke();
         }
         catch (Exception e) { Diario.Anotar(Diario.Tipo.Erro, $"A ronda das cópias parou e tenta de novo depois. {e.Message}"); }   // nunca derruba o programa
+    }
+
+    // ---------- O disco das cópias ----------
+
+    readonly Lock _procurando = new();
+    readonly HashSet<string> _estranhos = new(StringComparer.OrdinalIgnoreCase);   // pastas em que já avisei que o disco é outro
+    string _letras = "";
+    int _procuras;
+    long _proximaProcura;
+
+    // Olhar as letras não acorda nenhum disco, então só procura quando elas mudam. Um disco que acabou de chegar pode
+    // demorar a responder: se falta algum, tenta mais algumas vezes e depois deixa os outros discos dormirem.
+    void ProcurarDiscosDeVezEmQuando()
+    {
+        if (!Ajustes.Configurado) return;
+        try
+        {
+            var letras = Letras();
+            if (letras != _letras) (_letras, _procuras, _proximaProcura) = (letras, 10, 0);
+            if (_procuras == 0 || Environment.TickCount64 < _proximaProcura) return;
+            (_procuras, _proximaProcura) = (_procuras - 1, Environment.TickCount64 + 30_000);
+            if (ProcurarDiscos()) _procuras = 0;
+        }
+        catch (Exception e) when (Falha.Prevista(e)) { }   // o Windows não respondeu quais são as letras: olha de novo no próximo passo
+    }
+
+    static string Letras() => OperatingSystem.IsWindows() ? string.Concat(Environment.GetLogicalDrives()) : "/";
+
+    /// <summary>
+    /// Se o disco das cópias, ou o da segunda cópia, voltou com outra letra, passa a usar o endereço novo.
+    /// Responde se todos estão ligados e no lugar.
+    /// </summary>
+    public bool ProcurarDiscos()
+    {
+        // É só uma ajuda: um erro aqui, qualquer que seja, não pode impedir uma cópia nem derrubar o programa
+        try { lock (_procurando) return Procurar(); }
+        catch (Exception e)
+        {
+            Diario.Anotar(Diario.Tipo.Erro, $"Não consegui procurar o disco das cópias. {e.Message}");
+            return false;
+        }
+    }
+
+    bool Procurar()
+    {
+        var (mudaram, todos) = (new List<(string De, string Para)>(), true);
+        foreach (var pasta in Ajustes.Destinos().ToList())
+            try
+            {
+                var (paradeiro, agora) = _discos.Procurar(pasta);
+                if (paradeiro == Paradeiro.Mudou) mudaram.Add((pasta, agora));
+                if (paradeiro is Paradeiro.Fora or Paradeiro.Outro) todos = false;
+                if (paradeiro != Paradeiro.Outro) _estranhos.Remove(pasta);
+                else if (_estranhos.Add(pasta))
+                {
+                    var texto = $"O disco em {Path.GetPathRoot(pasta)} não é o mesmo de antes, e suas cópias não estão nele. Se o disco certo estiver desligado, conecte-o. Senão, as próximas cópias ficam neste.";
+                    Diario.Anotar(Diario.Tipo.Aviso, texto);
+                    Avisos.Avisar("Este é outro disco", texto);
+                }
+            }
+            catch (Exception e) when (Falha.Prevista(e)) { todos = false; }   // o disco pode ainda estar acordando
+        if (mudaram.Count == 0) { _discos.Acompanhar([], Ajustes.Destinos()); return todos; }
+        try
+        {
+            Mudar(a =>
+            {
+                // Os dois a partir do que valia: os discos podem ter trocado de letra entre si
+                string Hoje(string pasta) => mudaram.FirstOrDefault(m => m.De == pasta).Para ?? pasta;
+                (a.Destino, a.DestinoExtra) = (Hoje(a.Destino), Hoje(a.DestinoExtra));
+            }, validar: true);
+        }
+        catch (Exception e) when (Falha.Prevista(e))
+        {
+            Diario.Anotar(Diario.Tipo.Erro, $"Achei o disco das cópias com outra letra, mas não consegui usar o endereço novo. {e.Message}");
+            return false;
+        }
+        _discos.Acompanhar(mudaram, Ajustes.Destinos());
+        foreach (var (de, para) in mudaram)
+        {
+            var texto = $"O disco das cópias mudou de letra. O que estava em {de} agora fica em {para}, com as mesmas cópias.";
+            Diario.Anotar(Diario.Tipo.Aviso, texto);
+            Avisos.Avisar("Achei o disco das cópias", texto, false);
+        }
+        Vigia?.DiscoVoltou();
+        return todos;
+    }
+
+    // ---------- Deu ruim! ----------
+
+    /// <summary>Fixa a última cópia boa do mundo que está sendo jogado e anota que, ao fechar o jogo, é para oferecer a volta.</summary>
+    public Task<Socorro> DeuRuim() => Sozinho((_, _) =>
+    {
+        if (!Sonda.JogoAberto()) throw new Falha("Este botão é para usar com o Minecraft aberto. Com ele fechado, abra o Estrato e escolha a cópia para onde quer voltar.");
+        var s = Socorro.Fixar(Ajustes, Vigia?.AbriuEm);
+        lock (_pendentes)
+        {
+            _pendentes.RemoveAll(p => Arquivos.MesmoCaminho(p.Mundo, s.Mundo));
+            _pendentes.Add(s);
+            try { _socorro.Gravar(_pendentes); }
+            catch (Exception e) when (Falha.Prevista(e)) { }   // só faz falta se o PC desligar antes de o jogo fechar
+        }
+        Diario.Anotar(Diario.Tipo.Aviso, $"{s.Nome}: deu ruim. Fixei a cópia de {s.Data:dd/MM/yyyy 'às' HH:mm} a pedido.");
+        return s;
+    });
+
+    /// <summary>Se há pedidos de socorro e o jogo já fechou, oferece a volta de cada mundo, uma vez só.</summary>
+    public void OferecerSocorro()
+    {
+        try
+        {
+            List<Socorro> pedidos;
+            lock (_pendentes)
+            {
+                if (_pendentes.Count == 0 || !Ajustes.Configurado || Sonda.JogoAberto()) return;
+                pedidos = [.. _pendentes];
+                _pendentes.Clear();
+                _socorro.Apagar();
+            }
+            foreach (var s in pedidos) Socorreu?.Invoke(s);
+        }
+        catch (Exception e) { Diario.Anotar(Diario.Tipo.Erro, $"Não consegui oferecer a volta. A cópia continua fixada. {e.Message}"); }   // nunca derruba o programa
     }
 
     long _proximaLimpeza;
@@ -173,7 +304,9 @@ public sealed class Central
     {
         try
         {
+            if (_procuras > 0 || Letras() != _letras) ProcurarDiscos();   // a letra pode ter mudado há poucos segundos
             var resultados = new Protecao(Ajustes).Copiar(motivo, minutos, sessao, soEste, progresso, parar);
+            if (!_discos.Conhece(Ajustes.Destinos())) ProcurarDiscos();   // com a primeira cópia pronta, já dá para guardar qual é o disco
             Avisos.Terminou(resultados, motivo, completa: soEste is null, Ajustes);
             return resultados;
         }

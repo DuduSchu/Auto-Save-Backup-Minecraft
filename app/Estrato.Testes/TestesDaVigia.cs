@@ -63,6 +63,38 @@ public sealed class TestesDaVigia : IDisposable
     }
 
     [Fact]
+    public void Sabe_quando_o_jogo_abriu_so_se_viu_abrir()
+    {
+        sonda.Jogo = true;
+        var v = Nova();
+        Passar(v, 60);
+        Assert.Null(v.AbriuEm);              // já estava aberto
+        sonda.Jogo = false; Passar(v, 60);
+        sonda.Jogo = true; Passar(v, 5);
+        var abriu = Assert.NotNull(v.AbriuEm);
+        Passar(v, 600);
+        Assert.Equal(abriu, v.AbriuEm);
+        sonda.Jogo = false; Passar(v, 5);
+        Assert.Null(v.AbriuEm);
+        sonda.Jogo = true; Passar(v, 5);
+        v.Descansar();                       // desligou a cópia automática com o jogo aberto
+        Assert.Null(v.AbriuEm);
+    }
+
+    [Fact]
+    public void O_disco_que_voltou_nao_espera_a_pausa_longa()
+    {
+        resposta = () => throw new Falha("O disco não está disponível.", TipoDeFalha.Configuracao);
+        var v = Nova();
+        Passar(v, 5 * 60);
+        Assert.Equal(3, pedidos.Count);
+        resposta = () => [];
+        v.DiscoVoltou();
+        Passar(v, 30);
+        Assert.Equal(4, pedidos.Count);
+    }
+
+    [Fact]
     public void Nao_espera_o_launcher_se_a_pessoa_pedir()
     {
         var v = Nova();

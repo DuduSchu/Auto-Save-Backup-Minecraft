@@ -164,6 +164,81 @@ public sealed partial class TestesDaJanela : IDisposable
         return true;   // sem devolver algo, o Dispatch não esperaria o teste terminar
     }, CancellationToken.None);
 
+    sealed class ComJogo : ISonda
+    {
+        public bool Jogo = true;
+        public bool JogoAberto() => Jogo;
+        public bool LauncherAberto(Ajustes ajustes) => false;
+    }
+
+    [Fact]
+    public Task Deu_ruim_abre_a_pergunta_na_copia_fixada_mesmo_com_outra_copia_em_andamento() => Sessao.Dispatch<bool>(async () =>
+    {
+        var mundo = f.Mundo();
+        f.Mundo("Testes", regioes: 1);
+        var bom = Fabrica.Foto(mundo);
+        f.Copiar();
+        Fabrica.Envelhecer(f.Copias()[0], DateTime.Today.AddDays(-1).AddHours(20));
+        Central();
+        var sonda = new ComJogo();
+        var central = new Central(Path.Combine(f.Raiz, "dados")) { Sonda = sonda };
+        var janela = new JanelaPrincipal(central);
+        janela.Show();
+        await Esperar(janela, () => Textos(janela).Any(t => t.StartsWith("Cabem mais ") && t.EndsWith(" camadas como a mais nova no disco das cópias.") || OperatingSystem.IsWindows() && t.Contains("como a mais nova no disco ")));
+        Fotografar(janela, "fundo-da-mina");
+        Assert.DoesNotContain(janela.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Deu ruim!" && b.IsEffectivelyVisible);   // só com o jogo aberto
+
+        Socorro? oferta = null;
+        central.Socorreu += s => oferta = s;
+        using (new FileStream(Path.Combine(mundo, "session.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) await central.DeuRuim();
+        Fabrica.Jogar(mundo, 8);   // o estrago
+        sonda.Jogo = false;
+        central.OferecerSocorro();
+        _ = janela.OferecerVolta(oferta!);
+        await Esperar(janela, () => Textos(janela).Contains("Voltar para esta cópia?"));
+        Fotografar(janela, "deu-ruim");
+        Assert.Contains(Textos(janela), t => t.StartsWith("Você avisou que algo deu ruim em Consolidado. O mundo volta a ser como era ontem às 20:00."));
+        var copiando = central.Copiar(Motivo.Fechamento, 60, "a");   // a cópia automática começa enquanto a pessoa lê
+        Clicar(Botao(janela, "Voltar"));
+        await Esperar(janela, () => Textos(janela).Contains("Pronto, pode jogar"));
+        await copiando;
+        Assert.Equal(bom, Fabrica.Foto(mundo));
+        Assert.NotNull(Restauracao.UltimoGuardado(mundo));
+        Clicar(Botao(janela, "Entendi"));
+
+        // Uma segunda pergunta do mesmo mundo fica no lugar da primeira, e o Enter de quem escrevia uma nota não troca o mundo
+        Fabrica.Jogar(mundo, 9);
+        await central.Copiar(Motivo.Manual);
+        await janela.Atualizar();
+        List<RadioButton> Camadas() => [.. janela.GetVisualDescendants().OfType<RadioButton>().Where(b => b.Classes.Contains("camada"))];
+        await Esperar(janela, () => Camadas().Count == f.Copias().Count);
+        Assert.False(Camadas()[0].IsChecked);   // continua na cópia fixada, e não na mais nova
+        Clicar(Camadas()[0]);
+        janela.UpdateLayout();
+        TextBox Nota() => janela.GetVisualDescendants().OfType<TextBox>().Single(t => t.MaxLength == 120);
+        Nota().Focus();
+        Nota().Text = "pela metade";
+        var hoje = Fabrica.Foto(mundo);
+        _ = janela.OferecerVolta(oferta!);
+        await Esperar(janela, () => Textos(janela).Contains("Voltar para esta cópia?"));
+        _ = janela.OferecerVolta(oferta!);
+        await Task.Delay(300);
+        await Esperar(janela, () => Textos(janela).Contains("Voltar para esta cópia?"));
+        janela.KeyPressQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+        janela.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+        await Esperar(janela, () => !Textos(janela).Contains("Voltar para esta cópia?"));
+        await Task.Delay(300);
+        Assert.DoesNotContain("Voltar para esta cópia?", Textos(janela));   // era uma pergunta só
+        Assert.Equal(hoje, Fabrica.Foto(mundo));
+        await Esperar(janela, () => f.Copias().Any(c => c.Nota == "pela metade"));
+
+        // A cópia sumiu nesse meio-tempo: explica em vez de travar
+        _ = janela.OferecerVolta(oferta! with { Copia = "2020-01-01_10-00-00.zip" });
+        await Esperar(janela, () => Textos(janela).Contains("Não achei a cópia que fixei"));
+        janela.Close();
+        return true;
+    }, CancellationToken.None);
+
     [Fact]
     public Task Mundo_sem_o_arquivo_principal_explica_e_volta() => Sessao.Dispatch<bool>(async () =>
     {
