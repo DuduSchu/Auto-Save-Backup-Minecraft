@@ -37,6 +37,9 @@ Pronto. Depois disso, pode apagar o arquivo baixado: o programa se instala na su
 | **Mostra o que mudou** | Um mapa do terreno explorado destaca os chunks que mudaram desde a cópia. |
 | **Aponte o lugar** | Clique no mapa, ou digite o X e o Z do F3, e veja quais cópias têm outra versão daquele lugar. |
 | **Ícone que mostra a situação** | Ao lado do relógio, ele fica cobre com tudo guardado e dourado, com um "!", quando falta algo. Passe o mouse para saber o quê. |
+| **Deu ruim!** | Algo deu errado com o jogo aberto? Clique em **Deu ruim!** no Estrato, ou com o botão direito no ícone ao lado do relógio. Ele fixa a última cópia boa e, quando o jogo fechar, pergunta se você quer voltar para ela. |
+| **O fundo da mina** | Embaixo da última camada, mostra quantas cópias ainda cabem no disco, e fica dourado quando restam 3 ou menos. |
+| **Cadê o disco?** | Se o disco das cópias voltar com outra letra, como F: em vez de E:, o Estrato o reconhece e continua as mesmas cópias. |
 | **Fixa e anota** | Uma cópia fixada nunca sai na limpeza. A nota ajuda a lembrar: "antes de mexer na redstone". |
 | **Exclui a pedido** | O botão **Excluir** manda uma cópia para a Lixeira do Windows, depois de confirmar. |
 | **Backup em nuvem** | Leva a cópia mais nova, e as fixadas que ainda não foram, também para a pasta do Google Drive, OneDrive, Dropbox ou iCloud Drive, ou para outra que você escolher (opcional). |
@@ -74,6 +77,7 @@ Cada mundo tem uma pasta com o nome dele, e cada cópia é um arquivo `.zip` ali
 
 - **A limpeza automática não usa a Lixeira.** Para garantir uma cópia, clique em **Fixar**. A cópia fixada também fica na nuvem, se já tiver sido enviada para lá, e ocupa espaço até você soltá-la.
 - **Se guardar todas as cópias do dia, não volte para uma versão anterior à 1.7.0.** Ela não conhece essa opção e, na cópia seguinte, deixaria só uma por dia.
+- **Disco que muda de letra:** o Estrato o reconhece pelo número de série e pelas cópias que já estão nele. Se o disco for formatado ou clonado, escolha a pasta de novo em **Ajustes**. Pastas de rede e o disco do Google Drive não entram nessa busca.
 - **Guarde as cópias em outro disco.** O Estrato já sugere um, se houver, e avisa quando as duas coisas estão no mesmo.
 - **Depois de voltar no tempo**, o mundo trocado fica em `restauracao_de_saves`, ao lado da pasta `saves`, e ocupa espaço até você apagar.
 - **Versão nova:** os testes usam mundos fictícios. Mantenha uma cópia manual até confirmar com o seu jogo.

@@ -47,6 +47,8 @@ public sealed class Vigia
     public Estado Estado { get; private set; } = Estado.Vigiando;
     /// <summary>A pessoa pediu para não esperar o launcher desta vez.</summary>
     public bool IgnorarLauncher { get; set; }
+    /// <summary>Quando o jogo que está aberto abriu; nada se está fechado ou se já estava aberto antes do Estrato.</summary>
+    public DateTime? AbriuEm { get; private set; }
     public event Action<string>? Avisou, Falhou;
 
     public Vigia(ISonda sonda, Func<Ajustes> ajustes, Func<Motivo, double, string, List<Resultado>> copiar, string pastaDeDados,
@@ -100,12 +102,13 @@ public sealed class Vigia
             _sessao.Fechada = false;
             GravarSessao();                              // se faltar luz agora, saberemos ao religar
             _abriu = _tempo.GetTimestamp();
+            AbriuEm = _primeiro ? null : _tempo.GetLocalNow().DateTime.AddMinutes(-1);   // a vigia percebe alguns segundos depois
             IgnorarLauncher = false;
             Avisar("Minecraft aberto.");
         }
         else if (!aberto && _jogando)
         {
-            _jogando = false;
+            (_jogando, AbriuEm) = (false, null);
             if (_sessao!.Minutos >= 0) _sessao.Minutos += _tempo.GetElapsedTime(_abriu).TotalMinutes;
             _sessao.Fechada = true;
             GravarSessao();
@@ -180,6 +183,12 @@ public sealed class Vigia
 
     /// <summary>Tenta agora em vez de esperar o próximo horário.</summary>
     public void TentarAgora() { _proxima = _tempo.GetUtcNow(); _falhas = 0; IgnorarLauncher = true; }
+
+    /// <summary>A cópia automática está desligada: sem olhar o jogo, a hora em que ele abriu deixa de valer.</summary>
+    public void Descansar() => AbriuEm = null;
+
+    /// <summary>O disco das cópias voltou: a próxima tentativa não precisa esperar a pausa longa.</summary>
+    public void DiscoVoltou() => (_proxima, _falhas) = (_tempo.GetUtcNow(), 0);
 
     // Quantidade, tamanho e última gravação dos arquivos: se mudar, ainda há gravação
     static string Retratar(Ajustes ajustes)

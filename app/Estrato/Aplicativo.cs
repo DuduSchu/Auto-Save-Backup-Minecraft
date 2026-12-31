@@ -56,6 +56,7 @@ public sealed class Aplicativo : Application
             };
             central.Avisos.Avisou += (titulo, texto, importante) => Dispatcher.UIThread.Post(() => AvisoFlutuante.Mostrar(titulo, texto, importante, Mostrar));
             central.Avisos.Resolveu += titulo => Dispatcher.UIThread.Post(() => AvisoFlutuante.Fechar(titulo));
+            central.Socorreu += s => Dispatcher.UIThread.Post(() => { Mostrar(); _ = _janela!.OferecerVolta(s); });
             CriarBandeja(central);
             s_unica?.Escutar(() => Dispatcher.UIThread.Post(Mostrar), () => Dispatcher.UIThread.Post(() => _ = Sair(central)));
             if (!s_escondido || !central.Ajustes.Configurado) Mostrar();
@@ -103,6 +104,7 @@ public sealed class Aplicativo : Application
                     catch (OperationCanceledException) { }
                     catch (Exception e) when (Falha.Prevista(e)) { central.Avisos.Responder(e); }
                 }),
+                Item("Deu ruim! Fixar a última cópia boa", () => _ = DeuRuim(central)),
                 new NativeMenuItemSeparator(),
                 Item("Sair e parar a cópia automática", () => _ = Sair(central)),
             ],
@@ -116,6 +118,17 @@ public sealed class Aplicativo : Application
             bandeja.ToolTipText = texto;
             situacao.Header = texto.Replace("_", "__");   // um "_" sozinho viraria tecla de atalho
         })).Comecar();
+    }
+
+    /// <summary>Com o jogo na frente, a resposta vem em um aviso, e não em uma pergunta dentro da janela.</summary>
+    public static async Task DeuRuim(Central central)
+    {
+        try
+        {
+            var s = await central.DeuRuim();
+            central.Avisos.Avisar("Cópia fixada", $"{s.Nome}: a cópia de {Tema.DiaEHora(s.Data)} não será apagada. Quando você fechar o jogo, pergunto se quer voltar para ela.", false);
+        }
+        catch (Exception e) when (Falha.Prevista(e)) { central.Avisos.Avisar("Nenhuma cópia foi fixada", e.Message); }
     }
 
     // Se houver uma cópia ou restauração em andamento, espera terminar antes de fechar

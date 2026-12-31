@@ -119,5 +119,40 @@ Clicar 'Entendi' 60
 if (Test-Path "$copias (2)") { throw 'O mundo que voltou ganhou uma segunda pasta de cópias.' }
 if (([IO.File]::ReadAllText("$copias\origem.json") | ConvertFrom-Json).origem -ne $mundo) { throw 'A pasta das cópias não acompanhou o mundo.' }
 Write-Host 'ok  as cópias continuam na mesma pasta depois de formatar o PC'
+# Deu ruim!: com o jogo aberto, um clique fixa a última cópia boa. Quando ele fecha, o Estrato pergunta se é para voltar
+$bom = (Get-FileHash "$mundo\region\r.0.0.mca").Hash
+[IO.File]::WriteAllBytes("$mundo\session.lock", [byte[]](0xE2, 0x98, 0x83))
+$aberto = [IO.File]::Open("$mundo\session.lock", 'Open', 'ReadWrite', 'ReadWrite'); $aberto.Lock(0, 3)   # como o jogo faz
+$jogo = Abrir-Jogo 300
+Clicar 'Deu ruim!' 40
+[void](Esperar 'fixa a última cópia boa com o jogo aberto' 30 { Get-ChildItem "$copias\Fixadas" -Filter *.zip })
+Jogar 4
+$aberto.Dispose()
+Stop-Process -Id $jogo.Id -Force; Get-Process ping -ErrorAction SilentlyContinue | Stop-Process -Force
+Clicar 'Voltar' 60
+[void](Esperar 'o mundo volta a ser o de antes do estrago' 60 { (Get-FileHash "$mundo\region\r.0.0.mca").Hash -eq $bom })
+Clicar 'Entendi' 60
+
+# Cadê o disco?: as cópias ficam em um disco de verdade (virtual), que muda da letra R: para a S: com o Estrato aberto
+$fechar = @(Get-Process Estrato); $fechar | Stop-Process -Force; $fechar | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+$vhd = "$env:RUNNER_TEMP\copias.vhd"
+[IO.File]::WriteAllLines("$env:RUNNER_TEMP\disco.txt", [string[]]("create vdisk file=`"$vhd`" maximum=300 type=expandable", "select vdisk file=`"$vhd`"", 'attach vdisk', 'create partition primary', 'format fs=ntfs quick', 'assign letter=R'))
+diskpart /s "$env:RUNNER_TEMP\disco.txt" | Out-Null
+[void](Esperar 'o disco R: fica pronto' 30 { Test-Path 'R:\' })
+Copy-Item (Split-Path $copias) 'R:\Backups Minecraft' -Recurse
+$arquivo = "$env:LOCALAPPDATA\Estrato\ajustes.json"
+$ajustes = Get-Content $arquivo -Raw -Encoding UTF8 | ConvertFrom-Json
+$ajustes.Destino = 'R:\Backups Minecraft'
+[IO.File]::WriteAllText($arquivo, ($ajustes | ConvertTo-Json -Depth 5))
+Start-Process $instalado
+[void](Esperar 'guarda qual é o disco das cópias' 60 { (Get-Content "$env:LOCALAPPDATA\Estrato\discos.json" -Raw) -match 'R:' })
+Start-Sleep 40   # ao abrir, o Estrato confere os mundos uma vez: espera terminar, para não trocar a letra no meio
+Set-Partition -DriveLetter R -NewDriveLetter S
+[void](Esperar 'reconhece o disco na letra nova' 60 { (Get-Content $arquivo -Raw -Encoding UTF8 | ConvertFrom-Json).Destino -eq 'S:\Backups Minecraft' })
+$antigas = @(Get-ChildItem 'S:\Backups Minecraft' -Filter *.zip -Recurse | ForEach-Object Name)
+Jogar 5
+Clicar 'Copiar agora' 30
+[void](Esperar 'a próxima cópia vai para o disco certo' 60 { Get-ChildItem 'S:\Backups Minecraft\Mundo de teste' -Filter *.zip | Where-Object { $antigas -notcontains $_.Name } })
+if (Test-Path 'S:\Backups Minecraft\Mundo de teste (2)') { throw 'O mundo ganhou uma segunda pasta de cópias no disco que mudou de letra.' }
 Get-Process Estrato | Stop-Process -Force
 Write-Host 'TUDO CERTO'
